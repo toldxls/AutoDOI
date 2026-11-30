@@ -9,7 +9,12 @@ function check(name, ok, detail) { if (ok) { passed++; console.log('ok   ' + nam
   var browser = await chromium.launch(), ctx = await browser.newContext({ viewport: { width: 1100, height: 900 } }), page = await ctx.newPage();
   var errors = [], failedRequests = [];
   page.on('pageerror', function (e) { errors.push(e.message); });
-  page.on('requestfailed', function (r) { if (!/fonts\.g/.test(r.url())) failedRequests.push(r.url() + ' ' + (r.failure() && r.failure().errorText)); });
+  // A request that failed and then succeeded when the page asked again (its own 20 s timeout and retry, a dropped connection) is the page
+  // working as designed, not drift: only a failure that no later answer to the same URL made good counts.  A Content Security Policy block never recovers.
+  var seq = 0, answered = {};
+  page.on('response', function (r) { if (r.ok()) answered[r.url()] = ++seq; });
+  page.on('requestfailed', function (r) { if (!/fonts\.g/.test(r.url())) failedRequests.push({ url: r.url(), why: (r.failure() && r.failure().errorText) || 'failed', at: ++seq }); });
+  function describe(list) { return list.map(function (f) { return f.why + ' ' + f.url.slice(0, 120); }).join(' | '); } // the reason first: check() cuts the detail at 400 characters
   var t0 = Date.now();
   try {
     await page.goto(LIVE, { waitUntil: 'load', timeout: 60000 });
@@ -57,9 +62,11 @@ function check(name, ok, detail) { if (ok) { passed++; console.log('ok   ' + nam
     check('batch matches both references against Crossref', /2 good/.test(status), status);
     check('export output holds both records', /Kucsko/.test(await page.locator('#export-output').textContent()) && /Harris/.test(await page.locator('#export-output').textContent()));
     check('no page errors', errors.length === 0, errors.join(' | '));
-    check('no failed requests to the services', failedRequests.length === 0, failedRequests.join(' | '));
+    var recovered = failedRequests.filter(function (f) { return answered[f.url] > f.at; }), lost = failedRequests.filter(function (f) { return !(answered[f.url] > f.at); });
+    if (recovered.length) console.log('note ' + recovered.length + ' request(s) failed and succeeded on the page\'s retry: ' + describe(recovered));
+    check('no failed requests to the services', lost.length === 0, describe(lost));
   } catch (e) {
-    failed++; console.log('FAIL exception: ' + (e.stack || e.message)); console.log('     page errors: ' + errors.join(' | ') + '\n     failed requests: ' + failedRequests.join(' | '));
+    failed++; console.log('FAIL exception: ' + (e.stack || e.message)); console.log('     page errors: ' + errors.join(' | ') + '\n     failed requests: ' + describe(failedRequests));
   } finally { await browser.close(); }
   console.log(passed + ' passed, ' + failed + ' failed  (' + (Date.now() - t0) + ' ms)');
   process.exitCode = failed ? 1 : 0;
