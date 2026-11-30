@@ -156,6 +156,7 @@ lt('Ross (1972, McGraw-Hill) is not an Elsevier chapter of the same name', rossR
 var pergBook = A.normalize({ type: 'book', DOI: '10.1016/c2013-0-02227-1', title: ['Infrared and Raman spectra of inorganic compounds'], author: [{ family: 'Ross', given: 'S. D.' }], issued: { 'date-parts': [[1972]] }, publisher: 'Elsevier' });
 ge('a Pergamon book is Elsevier\'s: no conflict', 'Ross, S.D. (1972) Infrared and Raman spectra of inorganic compounds. Pergamon Press, Oxford.', pergBook, GOOD);
 ge('a publisher the list does not know decides nothing', 'Callaghan, E. (1973) Mineral Resource Potential Of Piute County, Utah, and Adjoining Area. Utah Geological & Mineralogical Survey Bulletin, 102.', A.normalize({ type: 'book', DOI: '10.34191/b-102', title: ['Mineral resource potential of Piute County, Utah, and adjoining area'], issued: { 'date-parts': [[1973]] }, publisher: 'Utah Geological Survey' }), GOOD);
+ge('an author named Pearson is no Pearson Education', 'Pearson, K. (1900) The Grammar of Science. 548 p.', A.normalize({ type: 'book', DOI: '10.1007/978-1-4612-0001-1', title: ['The Grammar of Science'], author: [{ family: 'Pearson', given: 'Karl' }], publisher: 'Springer New York', issued: { 'date-parts': [[1900]] } }), GOOD);
 
 // What a good match lacks and the reference gives (A.fromReference): the authors, a formula's capitals, a report's number
 function same(label, got, want) { if (JSON.stringify(got) === JSON.stringify(want)) pass++; else { fail++; console.log('FAIL ' + label + ': got ' + JSON.stringify(got) + ', want ' + JSON.stringify(want)); } }
@@ -167,6 +168,7 @@ same('two authors before a bare year, one with a given name', names(A.fromRefere
 same('names in another form are left alone', names(A.fromReference(i1230, 'Cunningham CG, Steven TA. Geologic map of the Deer Trail Mountain-Alunite Ridge mining area. 1979.')), []);
 same('an organisation is not read as people', names(A.fromReference(i1230, 'US Geological Survey (1979) Geologic map of the Deer Trail Mountain-Alunite Ridge mining area.')), []);
 same('a record with its own authors keeps them', names(A.fromReference(rytuba, 'Smith, A. (1976) Geology and ore deposits of the McDermitt caldera.')), ['Rytuba, J. J.']);
+same('an edited book\'s editor is not added as its author', names(A.fromReference(A.normalize({ type: 'edited-book', DOI: '10.2138/rmg.2001.1', title: ['Mineral Physics Handbook'], editor: [{ family: 'Smith', given: 'John' }], issued: { 'date-parts': [[2001]] } }), 'Smith, J. (2001) Mineral Physics Handbook. Mineralogical Society of America.')), []);
 var nag = A.normalize({ type: 'journal-article', DOI: '10.1002/anie.196201152', title: ['The Structure of HgSo4·2HgO'], author: [{ family: 'Nagorsen', given: 'G.' }], issued: { 'date-parts': [[1962]] } });
 same('a deposited formula that is no formula takes the reference\'s capitals', A.fromReference(nag, 'Nagorsen, G., Lyng, S., Weiss, A., and Weiss A. (1962) The structure of HgSO4·2HgO. Angewandte Chemie International Edition in English, 1, 115.').title, 'The Structure of HgSO4·2HgO');
 var blasse = A.normalize({ type: 'journal-article', title: ['Vibrational spectra of HgMoO4 and HgWO4'], author: [{ family: 'Blasse', given: 'G.' }], issued: { 'date-parts': [[1975]] } });
@@ -189,6 +191,9 @@ lt('deanesmithite is not tedhadleyite', deaneRef, A.normalize({ type: 'journal-a
 lt('edoylerite is not bandylite', 'Burns, P.C. (1999) The structure of edoylerite determined from a microcrystal. The Canadian Mineralogist, 37, 113–118.', A.normalize({ type: 'journal-article', title: ['REFINEMENT OF THE STRUCTURE OF BANDYLITE'], author: [{ family: 'Li', given: 'Y.' }, { family: 'Burns', given: 'P.C.' }], issued: { 'date-parts': [[2000]] }, 'container-title': ['The Canadian Mineralogist'], volume: '38', page: '713' }), 0.35);
 ge('the same mineral on both sides is untouched', 'Weil, M. (2001) Schuetteite, Hg3(SO4)O2, a re-investigation. Acta Crystallographica, Section E: Structure Reports Online, 57, i98–i100.', A.normalize({ type: 'journal-article', title: ['Schuetteite, Hg3(SO4)O2, a re-investigation'], author: [{ family: 'Weil', given: 'M.' }], issued: { 'date-parts': [[2001]] }, 'container-title': ['Acta Crystallographica Section E Structure Reports Online'], volume: '57', page: 'i98-i100' }), GOOD);
 ge('a plural is the same mineral', 'Smith, J. (2010) Zoned garnet in granites of the Sierra. Journal, 3, 1-9.', rec({ title: 'Zoned garnet in granite of the Sierra', year: 2010, volume: '3', page: '1-9' }), GOOD);
+var braith = A.normalize({ type: 'journal-article', DOI: '10.2138/am-2001-1', title: ['Elastic properties of magnetite at high pressure'], author: [{ family: 'Braithwaite', given: 'R.' }], 'container-title': ['American Mineralogist'], volume: '86', page: '100-110', issued: { 'date-parts': [[2001]] } });
+ge('an author\'s -ite surname is no mineral, and volume and page agree', 'Braithwaite, R. (2001) Elastic properties at high pressure. American Mineralogist, 86, 100-110.', braith, GOOD);
+ge('sulphite is sulfite', 'Lee, K. (1990) Sulphite oxidation kinetics in seawater. Marine Chemistry, 12, 1-9.', rec({ title: 'Sulfite oxidation kinetics in seawater', author: 'Lee', year: 1990, journal: 'Marine Chemistry', volume: '12', page: '1-9' }), GOOD);
 
 // A report's or book's series, number and page count the record lacks, taken from the reference; a two-language title gives the paper's language
 var fr = function (o, t) { var x = A.fromReference(A.normalize(o), t); return [x.series, x.number, x.numPages]; };
@@ -197,6 +202,13 @@ same('a map series, the agency kept', fr({ type: 'report', DOI: '10.3133/i1230',
 same('a report\'s number and its page count', fr(Object.assign({}, { type: 'report-component', title: ['Geology'], 'container-title': ['Open-File Report'], author: [{ family: 'Rytuba', given: 'J.J.' }] }), 'Rytuba, J.J. (1976) Geology and ore deposits of the McDermitt caldera, Nevada-Oregon. U. S. Geological Survey Open File Report 76-535, 9 pp.'), ['', '76-535', '9']);
 same('a cited page is not a page count', fr({ type: 'book', title: ['X'] }, 'Beckman, R.T., and Kerns, W.H. (1965) Mercury in Utah. In U.S. Bureau of Mines Staff, Mercury Potential of the United States, p. 353.'), ['', '', '']);
 same('the language of a two-language title\'s other half', twoLang.paperLanguage, 'German');
+var lang = function (other) { return A.normalize({ type: 'journal-article', title: [other + ' / The crystal structure of the new mineral from the mine'] }).paperLanguage; };
+same('French with "des" is French', lang('Étude des minéraux argileux du bassin'), 'French');
+same('Spanish is Spanish', lang('Estructura cristalina y composición química de la nueva especie'), 'Spanish');
+same('Portuguese is Portuguese', lang('Estrutura cristalina e composição química do mineral'), 'Portuguese');
+same('Italian is Italian', lang('Studio della struttura cristallina del nuovo minerale'), 'Italian');
+same('German with "des" is German', lang('Die Kristallstruktur des Quecksilberchromats'), 'German');
+same('no clear language names none', lang('Mineralogia cristalina nueva estructura'), '');
 
 console.log(pass + ' passed, ' + fail + ' failed');
 process.exitCode = fail ? 1 : 0;

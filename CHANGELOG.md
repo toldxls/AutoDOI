@@ -2,6 +2,15 @@
 
 Versions follow [semver](https://semver.org/). The version shown in the page footer and in bug reports is `APP_VERSION` in `index.html`; `package.json` and this file carry the same number, and the tests fail if they drift.
 
+## 1.18.11 - 2026-11-04
+
+### Fixed
+
+- A correct paper is no longer No match because the reference spells a mineral-like word differently ("sulphite") or an author's surname ends in -ite (Braithwaite); the volume and first page agreeing now settle it.
+- An author named Pearson, Wiley, Blackwell or Garland is no longer read as the book's publisher, which made the right book No match.
+- American Mineralogist's "(in German)" names the right language: French titles with "des" were called German and Spanish ones French; Italian and Portuguese are named too.
+- An edited book's editor is no longer added again as its author.
+
 ## 1.18.10 - 2026-11-04
 
 ### Changed

@@ -891,6 +891,22 @@
   function isCaps(s) { return s.length > 1 && s === s.toUpperCase() && s !== s.toLowerCase(); }
 
   // DataCite splits "The Turing Way Community" into given "The Turing Way", family "Community"
+  // The language of a title's other half, for a style that notes it ("(in German)"): each language scores its words and letters, a word
+  // several share ("la", "de", "des") counting for each, and the best scorer is named only when it is ahead.  French "Étude des minéraux
+  // du bassin" is not German for its "des", nor Spanish "Estructura cristalina y composición" French for a "la"; a tie names none
+  var TITLE_LANGS = [
+    ['German', /[äöüß]/, /^(?:der|die|das|und|von|mit|für|über|zur|zum|den|dem|des|im|auf|bei|eine|einer|eines|ist|aus|nach)$/],
+    ['French', /[èêëîïôûœ]/, /^(?:le|la|les|du|des|et|sur|une|dans|pour|aux|au|est|par|en|de|d|l)$/],
+    ['Spanish', /[ñáíóú]|ción|cione/, /^(?:el|la|los|las|del|y|con|para|por|una|al|en|de)$/],
+    ['Portuguese', /[ãõ]|ção|ções|[áíóú]/, /^(?:do|da|dos|das|em|um|uma|com|não|ao|para|por|e|de)$/],
+    ['Italian', /zion[ei]\b/, /^(?:il|la|lo|gli|della|delle|degli|dei|di|del|nel|nella|per|con|una|e)$/]
+  ];
+  function titleLanguage(text) {
+    var t = String(text || '').toLowerCase(), words = t.split(/[^a-zß-ÿœ]+/);
+    var scores = TITLE_LANGS.map(function (l) { return (l[1].test(t) ? 1 : 0) + words.filter(function (w) { return l[2].test(w); }).length; });
+    var top = Math.max.apply(null, scores);
+    return top > 0 && scores.filter(function (s) { return s === top; }).length === 1 ? TITLE_LANGS[scores.indexOf(top)][0] : '';
+  }
   var ORG_FAMILY = /^(?:Community|Consortium|Collaboration|Team|Group|Project|Society|Committee|Association|Initiative|Network|Institute|Organi[sz]ation|Council)$/;
   var SUFFIX_TAIL = new RegExp('^(.*?\\S)[\\s,]+(' + SUFFIX_WORDS + ')$'), SUFFIX_IN_FAMILY = new RegExp('^(.+?),\\s*(' + SUFFIX_WORDS + ')$', 'i');
   function person(p) {
@@ -1145,8 +1161,7 @@
         r.originalTitle = other; r.title = halves[keep]; r.titleMarked = mh.length === 2 ? mh[keep] : '';
         // the paper is in the other half's language (a style may note it: American Mineralogist's "(in German)"); Crossref's own
         // language field says "en" for these
-        r.paperLanguage = /[äöüß]|\b(?:der|die|das|und|von|mit|für|über|zur|zum|des|den|im|an|auf|bei)\b/i.test(other) ? 'German' :
-          /[éèêàç]|\b(?:le|la|les|du|et|sur|une|dans|pour)\b/i.test(other) ? 'French' : /\b(?:el|los|las|del|y|con|para)\b/i.test(other) ? 'Spanish' : '';
+        r.paperLanguage = titleLanguage(other);
       }
     }
     if (!HAS_MARK.test(r.titleMarked) || stripMarks(r.titleMarked) !== r.title) delete r.titleMarked; // only keep real markup
@@ -2350,8 +2365,14 @@
     // A mineral named on each side that the other does not name is another paper, however much of the rest agrees: "Deanesmithite, …, a new
     // mineral species from the Clear Creek Claim, San Benito County, California" is not "Hanawaltite, …, a new mineral from the Clear Creek
     // claim, San Benito County, California", nor "Tedhadleyite, … a new mineral species from the Clear Creek claim"
-    var recMinerals = mineralWords(title + ' ' + (r.originalTitle || '')), refMinerals = mineralWords(refText);
-    if (recMinerals.some(function (w) { return refMinerals.indexOf(w) === -1; }) && refMinerals.some(function (w) { return recMinerals.indexOf(w) === -1 && !tokens(r.container + ' ' + r.publisher).some(function (c) { return foldMineral(c) === w; }); })) score = Math.min(score, 0.3);
+    // The record's own people are not minerals ("Braithwaite"), and the volume and first page agreeing, or the DOI, make it the paper
+    // whatever its title words (a reference that leaves "magnetite" out of the title)
+    var refNoNames = withoutNames(refText, r.authors.concat(r.editors));
+    var recMinerals = mineralWords(title + ' ' + (r.originalTitle || '')), refMinerals = mineralWords(refNoNames);
+    if (recMinerals.some(function (w) { return refMinerals.indexOf(w) === -1; }) && refMinerals.some(function (w) { return recMinerals.indexOf(w) === -1 && !tokens(r.container + ' ' + r.publisher).some(function (c) { return foldMineral(c) === w; }); })) {
+      var mnn = numbers(), mnDoi = !!r.doi && String(refText).toLowerCase().indexOf(String(r.doi).toLowerCase()) !== -1;
+      if (!mnDoi && !(mnn.volOk && mnn.pageOk)) score = Math.min(score, 0.3);
+    }
     // A ChemInform abstract reprints a paper's abstract under the paper's title: it is what a reference cites only when the reference says
     // ChemInform ("Hansen (1995) … Zeitschrift für Naturforschung B" is the paper, not its ChemInform abstract)
     if (isChemInform(r) && !/chem\s*inform/i.test(refText)) score = Math.min(score, 0.6);
@@ -2359,14 +2380,24 @@
     // "Inorganic Infrared and Raman Spectra. McGraw-Hill" is not the Elsevier chapter "INFRARED AND RAMAN SPECTRA".  Imprints count as
     // their house (Pergamon is Elsevier, Plenum is Springer); a house the list does not know decides nothing
     if (BOOKISH_TYPE.test(r.type)) {
-      var recHouses = houses(r.publisher), refHouses = recHouses.length ? houses(String(refText).replace(/https?:\/\/\S+/g, ' ')) : [];
+      // the record's own people are not publishers: "Pearson, K. (1900) The Grammar of Science" names no Pearson Education
+      var recHouses = houses(r.publisher), refHouses = recHouses.length ? houses(refNoNames.replace(/https?:\/\/\S+/g, ' ')) : [];
       if (refHouses.length && !refHouses.some(function (h) { return recHouses.indexOf(h) !== -1; })) score = Math.min(score, 0.45);
     }
     return Math.max(0, Math.min(1, score));
   }
   // Mineral and rock names: words of six letters or more ending in -ite (plural folded), less the everyday ones
-  var NOT_MINERAL = /^(?:composite|definite|indefinite|infinite|opposite|favou?rite|satellite|website|appetite|expedite|dynamite|exquisite|prerequisite|requisite|apposite|parasite|campsite|erudite|contrite|polite|despite|elite|suite|white|write|quite|ignite|invite|unite|recite|excite|termite|sprite|onsite|offsite)$/;
-  function foldMineral(w) { return String(w).toLowerCase().replace(/ites$/, 'ite'); }
+  var NOT_MINERAL = /^(?:composite|definite|indefinite|finite|infinite|bipartite|tripartite|rewrite|overwrite|respite|socialite|recondite|opposite|favou?rite|satellite|website|appetite|expedite|dynamite|exquisite|prerequisite|requisite|apposite|parasite|campsite|erudite|contrite|polite|despite|elite|suite|white|write|quite|ignite|invite|unite|recite|excite|termite|sprite|onsite|offsite)$/;
+  function foldMineral(w) { return String(w).toLowerCase().replace(/ites$/, 'ite').replace(/sulph/g, 'sulf'); } // "sulphite" is "sulfite"
+  // The text with the given people's family names blanked out, wherever they stand as whole words
+  function withoutNames(text, people) {
+    var t = String(text || '');
+    (people || []).forEach(function (p) {
+      var f = String(p && !p.literal && p.family || '').trim();
+      if (f.length >= 3) t = t.replace(new RegExp('(^|[^\\p{L}])' + f.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\p{L}])', 'giu'), '$1 ');
+    });
+    return t;
+  }
   function mineralWords(text) {
     var out = [];
     tokens(String(text || '').replace(/https?:\/\/\S+|10\.\d{4,9}\/\S+/g, ' ')).forEach(function (w) { w = foldMineral(w); if (w.length >= 6 && /ite$/.test(w) && !NOT_MINERAL.test(w) && out.indexOf(w) === -1) out.push(w); });
@@ -2460,7 +2491,7 @@
   function fromReference(record, refText) {
     if (!record) return record;
     var r = harden(record.authors ? record : normalize(record)), text = String(refText || ''), out = null, copy = function () { if (!out) { out = {}; Object.keys(r).forEach(function (k) { out[k] = r[k]; }); } return out; };
-    if (!r.authors.some(function (p) { return !p.literal; })) {
+    if (!r.authors.some(function (p) { return !p.literal; }) && !r.editors.length) { // an edited book's names are its editors', not missing authors
       var names = referenceAuthors(text);
       if (names.length) { copy().authors = names.slice(); out.authorsOthers = !!names.others; out.authorsFromReference = true; }
     }
