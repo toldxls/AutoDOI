@@ -17,19 +17,33 @@ var NATURE = { doi: '10.1038/nature12373', title: 'Nanometre-scale thermometry i
 var passed = 0, failed = 0;
 function ok(name, detail) { passed++; console.log('ok   ' + name + (detail ? '  (' + detail + ')' : '')); }
 function bad(name, detail) { failed++; console.log('FAIL ' + name + '\n     ' + String(detail).replace(/\s+/g, ' ').slice(0, 300)); }
-async function get(url, headers, tries) { // a 429 from Crossref's public pool (shared runner addresses) is waited out, twice: it is the pool, not the API
+async function ask(url, headers, tries) { // a 429 from Crossref's public pool (shared runner addresses) is waited out, twice: it is the pool, not the API
   var ctl = new AbortController(), t = setTimeout(function () { ctl.abort(); }, 25000);
   try {
     var res = await fetch(url, { headers: Object.assign({ 'User-Agent': UA }, headers || {}), signal: ctl.signal, redirect: 'follow' });
     if (res.status === 429 && /crossref/.test(url) && (tries || 0) < 2) {
       var wait = Math.min(30, Number(res.headers.get('retry-after')) || 5) * 1000; clearTimeout(t);
       await new Promise(function (r) { setTimeout(r, wait); });
-      return get(url, headers, (tries || 0) + 1);
+      return ask(url, headers, (tries || 0) + 1);
     }
     var buf = Buffer.from(await res.arrayBuffer()), ct = res.headers.get('content-type') || '';
     var body = null; if (/json/.test(ct)) { try { body = JSON.parse(buf.toString('utf8')); } catch (e) { body = null; } }
     return { status: res.status, ct: ct, buf: buf, text: buf.toString('utf8'), json: body };
   } finally { clearTimeout(t); }
+}
+// A stall, a dropped connection or a gateway error is the service having a bad minute, not the drift this file is for: it is asked
+// again, twice.  Three silences in a row still fail, named as silence, so an outage reads differently from a changed answer.
+async function get(url, headers) {
+  var host = url.split('/')[2], why = '';
+  for (var n = 1; n <= 3; n++) {
+    if (n > 1) await new Promise(function (r) { setTimeout(r, 5000 * (n - 1)); });
+    try {
+      var r = await ask(url, headers);
+      if (r.status < 502 || r.status > 504) { if (n > 1) console.log('note ' + host + ' answered on try ' + n + ' (before: ' + why + ')'); return r; }
+      why = 'HTTP ' + r.status;
+    } catch (e) { why = e.name === 'AbortError' ? 'nothing in 25 s' : (e.cause && e.cause.code) || e.message; }
+  }
+  throw new Error('No answer from ' + host + ' in 3 tries (last: ' + why + '): an outage, not a changed answer');
 }
 async function probe(name, fn) { try { var d = await fn(); ok(name, d); } catch (e) { bad(name, e.message); } }
 function expect(cond, msg) { if (!cond) throw new Error(msg); }
