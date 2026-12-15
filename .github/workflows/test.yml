@@ -148,10 +148,14 @@ jobs:
     steps:
       - id: meta
         uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
-      - name: Squash-merge the commit that was tested
+      # The repository deletes a merged branch by itself, but not after a merge made with this token (#18, 15 Dec), so it goes here.
+      - name: Squash-merge the commit that was tested, and delete its branch
         if: steps.meta.outputs.update-type != 'version-update:semver-major'
-        run: gh pr merge "$PR_URL" --squash --match-head-commit "$HEAD_SHA"
+        run: |
+          gh pr merge "$PR_URL" --squash --match-head-commit "$HEAD_SHA"
+          gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/heads/$HEAD_REF" || echo "the branch was already gone"
         env:
           GH_TOKEN: ${{ github.token }}
           PR_URL: ${{ github.event.pull_request.html_url }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
