@@ -22,7 +22,9 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
-      - run: npx playwright install --with-deps chromium
+      # asked again once after a pause, as in test.yml: one refused package source on the runner is not a failure
+      - name: Install Chromium and its system libraries
+        run: npx playwright install --with-deps chromium || (sleep 20 && npx playwright install --with-deps chromium)
       - name: Real services answer the way the page expects
         run: node tests/canary.js
       - name: The live page works against the real services

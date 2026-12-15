@@ -45,7 +45,10 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
-      - run: npx playwright install --with-deps chromium
+      # --with-deps runs apt-get update over every package source on the runner, and one of them refusing once (packages.microsoft.com
+      # answered 403 on 12 Dec) fails the install before a test has run: it is asked again after a pause, once.
+      - name: Install Chromium and its system libraries
+        run: npx playwright install --with-deps chromium || (sleep 20 && npx playwright install --with-deps chromium)
       # The suite fetches the citation engine, two styles and two locales once into tests/browser/cache/ (gitignored); keyed on the
       # page's pins, the cache is reused until a pin moves, so the suite stays offline in CI too.
       - name: Read the pins the page uses
