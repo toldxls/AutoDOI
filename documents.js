@@ -112,7 +112,7 @@
     var b = bytesOf(buf), dv = new DataView(b.buffer, b.byteOffset, b.byteLength), n = b.length, eocd = -1;
     for (var i = n - 22; i >= Math.max(0, n - 65558); i--) if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
     if (eocd < 0) throw new Error('not a zip file');
-    var count = dv.getUint16(eocd + 10, true), cd = dv.getUint32(eocd + 16, true), out = {}, unpacked = 0;
+    var count = dv.getUint16(eocd + 10, true), cd = dv.getUint32(eocd + 16, true), out = Object.create(null), unpacked = 0, real = 0; // out is keyed by the file's own part names
     if (count > DOCX_MAX_ENTRIES) throw new Error('the file holds more than ' + DOCX_MAX_ENTRIES.toLocaleString('en-US') + ' parts, which no manuscript does');
     if (cd + 22 > n) throw new Error('damaged or unsupported Word file');
     for (var k = 0, pos = cd; k < count; k++) {
@@ -125,8 +125,11 @@
       if (off + 30 > n) throw new Error('damaged or unsupported Word file');
       var start = off + 30 + dv.getUint16(off + 26, true) + dv.getUint16(off + 28, true);
       var data = b.subarray(start, Math.min(n, start + csize));
-      if (method === 8) { try { data = inflate(data, { zlib: false, strict: true }); } catch (e) { throw new Error(name + ' is damaged, or this is not a Word document'); } }
+      // what really comes out is counted too: entries that declare no size, or all point at one packed stream, add up all the same
+      var tooBig = 'the file would unpack to more than ' + Math.round(MAX_UNPACKED / 1048576) + ' MB, which no manuscript does';
+      if (method === 8) { try { data = inflate(data, { zlib: false, strict: true, max: MAX_UNPACKED - real }); } catch (e) { throw new Error(/unpacks to more/.test(e.message) ? tooBig : 'a part of the file is damaged, or this is not a Word document'); } }
       else if (method !== 0) throw new Error('unsupported zip compression ' + method);
+      real += data.length; if (real > MAX_UNPACKED) throw new Error(tooBig);
       out[name] = data; pos += 46 + nlen + xlen + clen;
     }
     return out;
@@ -154,13 +157,22 @@
       return c >= 65 && c <= 90 ? SYMBOL_UP.charAt(c - 65) : c >= 97 && c <= 122 ? SYMBOL_LOW.charAt(c - 97) : SYMBOL[c] || String.fromCharCode(c);
     });
   }
+  // "<x …</x>" tried at an opener that nothing closes runs to the end of the text and fails, so a text with thousands of such openers
+  // is read that many times over. A well-formed file has none; past a few, the file is refused as damaged.
+  function unclosed(text, openRe, closer) {
+    var last = text.lastIndexOf(closer), n = 0; openRe.lastIndex = last < 0 ? 0 : last;
+    while (openRe.exec(text)) if (++n > 64) throw new Error('the Word document is damaged: its markup is left open in too many places');
+  }
+  function codePoint(cp) { return cp > 0 && cp <= 0x10FFFF ? String.fromCodePoint(cp) : ''; } // "&#1114112;" is no character, and String.fromCodePoint throws on it
   function docxParagraphs(xml) { // [{text, style, table}] in document order; tabs and breaks become spaces; sub/superscript runs become Unicode
+    unclosed(xml, /<w:p[\s>]/g, '</w:p>');
     var out = [], re = /<w:p[\s>][\s\S]*?<\/w:p>/g, m, tables = [], tr = /<(\/?)w:tbl[\s>]/g, t0, depth = 0, tm;
     while ((tm = tr.exec(xml))) { if (!tm[1]) { if (!depth++) t0 = tm.index; } else if (depth && !--depth) tables.push([t0, tm.index]); } // where the tables are: a cell's paragraph is no reference
     var inTable = function (at) { for (var i = 0; i < tables.length; i++) if (at > tables[i][0] && at < tables[i][1]) return true; return false; };
-    var unesc = function (t) { return t.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&#(\d+);/g, function (x, d) { return String.fromCodePoint(Number(d)); }).replace(/&#x([0-9a-f]+);/gi, function (x, h) { return String.fromCodePoint(parseInt(h, 16)); }).replace(/&amp;/g, '&'); };
+    var unesc = function (t) { return t.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&#(\d+);/g, function (x, d) { return codePoint(Number(d)); }).replace(/&#x([0-9a-f]+);/gi, function (x, h) { return codePoint(parseInt(h, 16)); }).replace(/&amp;/g, '&'); };
     while ((m = re.exec(xml))) {
       var para = m[0], style = (para.match(/<w:pStyle w:val="([^"]+)"/) || [])[1] || '', text = '';
+      unclosed(para, /<w:r[\s>]/g, '</w:r>'); unclosed(para, /<w:t[\s>]/g, '</w:t>');
       var runRe = /<w:r[\s>][\s\S]*?<\/w:r>|<w:tab\/>|<w:br\/>|<w:cr\/>/g, r;
       while ((r = runRe.exec(para))) {
         if (r[0] === '<w:tab/>' || r[0] === '<w:br/>' || r[0] === '<w:cr/>') { text += ' '; continue; }
@@ -201,6 +213,7 @@
     });
   }
   function xmlTree(src) {
+    unclosed(src, /<\?/g, '?>'); unclosed(src, /<!\-\-/g, '--\x3e'); unclosed(src, /<!\[CDATA\[/g, ']]>'); unclosed(src, /<!/g, '>');
     var root = { n: '', a: Object.create(null), c: [] }, stack = [root], m, am;
     var re = /<(\/?)([A-Za-z_][\w:.\-]*)((?:\s+[\w:.\-]+\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*(\/?)>|<\?[\s\S]*?\?>|<!\[CDATA\[([\s\S]*?)\]\]>|<!\-\-[\s\S]*?\-\->|<![^>]*>|([^<]+)/g;
     var attrRe = /([\w:.\-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
@@ -239,7 +252,7 @@
    * section (sec), whose page size and margins are in sections; page is the last's.  Headers, footers, text boxes and
    * columns are not laid out.  Sizes are in points. */
   var LAYOUT_PART = /^word\/(?:document|styles|numbering|footnotes|endnotes)\.xml$|^word\/_rels\/document\.xml\.rels$|^word\/theme\/theme1\.xml$|^word\/media\/[^\/]+\.(?:png|jpe?g|gif|bmp|svg)$/i;
-  var MIME = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', bmp: 'image/bmp', svg: 'image/svg+xml' };
+  var MIME = Object.create(null); MIME.png = 'image/png'; MIME.jpg = MIME.jpeg = 'image/jpeg'; MIME.gif = 'image/gif'; MIME.bmp = 'image/bmp'; MIME.svg = 'image/svg+xml';
   var HIGHLIGHT = { yellow: '#FFFF00', green: '#00FF00', cyan: '#00FFFF', magenta: '#FF00FF', blue: '#0000FF', red: '#FF0000', darkBlue: '#000080', darkCyan: '#008080', darkGreen: '#008000', darkMagenta: '#800080', darkRed: '#800000', darkYellow: '#808000', darkGray: '#808080', lightGray: '#C0C0C0', black: '#000000', white: '#FFFFFF' };
   function tw(v) { var n = parseFloat(v); return isFinite(n) ? n / 20 : undefined; } // twentieths of a point
   function own(o) { var r = {}; for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) r[k] = o[k]; return r; }
@@ -370,6 +383,7 @@
   }
   function roman(n) { var v = [1000, 900, 500, 400, 100, 90, 50, 40, 10, 9, 5, 4, 1], s = ['M', 'CM', 'D', 'CD', 'C', 'XC', 'L', 'XL', 'X', 'IX', 'V', 'IV', 'I'], out = ''; for (var i = 0; i < v.length; i++) while (n >= v[i]) { out += s[i]; n -= v[i]; } return out; }
   function numText(fmt, n) {
+    if (!(n >= 1 && n <= 32767)) return String(n); // Word's own ceiling; a start of 100000000000 would be a letter run or a roman numeral that long
     if (fmt === 'lowerLetter' || fmt === 'upperLetter') { var l = new Array(Math.floor((n - 1) / 26) + 2).join(String.fromCharCode(97 + (n - 1) % 26)); return fmt === 'upperLetter' ? l.toUpperCase() : l; } // a..z, aa..zz, as Word counts
     if (fmt === 'lowerRoman') return roman(n).toLowerCase();
     if (fmt === 'upperRoman') return roman(n);
@@ -415,7 +429,7 @@
     }
     function picture(path, w, h, r) {
       var target = path && rels[path], file = target ? (target.charAt(0) === '/' ? target.slice(1) : 'word/' + target.replace(/^\.\//, '')) : '';
-      if (file && parts[file] && !media[file]) media[file] = { mime: MIME[file.split('.').pop().toLowerCase()], bytes: parts[file] };
+      if (file && parts[file] && !media[file]) media[file] = { mime: MIME[file.split('.').pop().toLowerCase()], bytes: parts[file] }; // MIME has no prototype: a part named "x.constructor" has no type
       return { img: file && parts[file] ? file : '', w: w || 0, h: h || 0, r: r };
     }
     function paragraph(pNode, out, ctx) {
@@ -768,7 +782,7 @@
    * object streams (PDF 1.5) are unpacked after the scan. */
   var WS = [], DELIM = [];
   (function () { var i; for (i = 0; i < 256; i++) { WS[i] = false; DELIM[i] = false; } [0, 9, 10, 12, 13, 32].forEach(function (c) { WS[c] = true; }); '()<>[]{}/%'.split('').forEach(function (c) { DELIM[c.charCodeAt(0)] = true; }); })();
-  function Lexer(b, p) { this.b = b; this.p = p || 0; this.depth = 0; }
+  function Lexer(b, p) { this.b = b; this.p = p > 0 ? Math.floor(p) : 0; this.depth = 0; } // a negative start would count up to the first byte
   Lexer.prototype.skip = function () {
     var b = this.b, n = b.length, p = this.p;
     for (;;) {
@@ -1003,7 +1017,12 @@
     if (!data || typeof n !== 'number' || typeof first !== 'number') return;
     var lx = new Lexer(data, 0), pairs = [];
     for (var i = 0; i < n && i < 1e6; i++) { var a = lx.value(false), c = lx.value(false); if (typeof a !== 'number' || typeof c !== 'number') break; pairs.push([a, c]); }
-    for (i = 0; i < pairs.length; i++) { try { this.put(pairs[i][0], new Lexer(data, first + pairs[i][1]).value(true), off + 0.5); } catch (e) { /* skip it */ } }
+    for (var read = 0, i = 0; i < pairs.length && read <= data.length * 4 + 1e6; i++) { // each object is read once: thousands of entries that all name one long array would read it that many times
+      var at = first + pairs[i][1]; if (!(at >= 0 && at < data.length)) continue; // an offset outside the stream names no object
+      var ol = new Lexer(data, at);
+      try { this.put(pairs[i][0], ol.value(true), off + 0.5); } catch (e) { /* skip it */ }
+      read += ol.p - at;
+    }
   };
   Pdf.prototype.get = function (v) { for (var k = 0; v && typeof v === 'object' && v.ref !== undefined && k < 32; k++) { var o = this.objs[v.ref]; v = o ? o.v : null; } return v; };
   Pdf.prototype.dict = function (v) { v = this.get(v); return v && v.stream ? v.dict : v && typeof v === 'object' && !Array.isArray(v) && v.ref === undefined && v.s === undefined ? v : null; };
@@ -1019,10 +1038,10 @@
         try { data = inflate(data, { max: Math.max(0, Math.min(MAX_UNPACKED, this.budget)) }); } catch (e) { throw new Error('a stream in the file unpacks to more than ' + Math.round(MAX_UNPACKED / 1048576) + ' MB, which no manuscript does'); }
         this.budget -= data.length;
       }
-      else if (name === '/ASCIIHexDecode' || name === '/AHx') data = asciiHex(data);
-      else if (name === '/ASCII85Decode' || name === '/A85') data = ascii85(data);
+      else if (name === '/ASCIIHexDecode' || name === '/AHx') { data = asciiHex(data); this.budget -= data.length; }
+      else if (name === '/ASCII85Decode' || name === '/A85') { data = ascii85(data); this.budget -= data.length; }
       else if (name === '/LZWDecode' || name === '/LZW') { data = lzw(data, this.get(Array.isArray(stm.dict.DecodeParms) ? stm.dict.DecodeParms[i] : stm.dict.DecodeParms)); this.budget -= data.length; }
-      else if (name === '/RunLengthDecode' || name === '/RL') data = runLength(data);
+      else if (name === '/RunLengthDecode' || name === '/RL') { data = runLength(data, Math.max(0, Math.min(MAX_UNPACKED, this.budget))); this.budget -= data.length; } // stacked, each pass multiplies by 64
       else if (name === '/Crypt') { /* decrypted above */ }
       else data = null; // images (DCT, JPX, CCITT, JBIG2) and anything else: never text
       if (this.budget < 0) throw new Error('the file would unpack to more than ' + Math.round(MAX_UNPACKED * 4 / 1048576) + ' MB of text and drawings, which no manuscript does');
@@ -1067,7 +1086,7 @@
     }
     return new Uint8Array(out);
   }
-  function runLength(d) { var out = []; for (var i = 0; i < d.length;) { var n = d[i++]; if (n === 128) break; if (n < 128) { for (var k = 0; k <= n && i < d.length; k++) out.push(d[i++]); } else { for (k = 0; k < 257 - n; k++) out.push(d[i]); i++; } } return new Uint8Array(out); }
+  function runLength(d, max) { var out = []; for (var i = 0; i < d.length;) { var n = d[i++]; if (n === 128) break; if (n < 128) { for (var k = 0; k <= n && i < d.length; k++) out.push(d[i++]); } else { for (k = 0; k < 257 - n; k++) out.push(d[i]); i++; } if (out.length > max) throw new Error('unpacks to more than ' + Math.round(max / 1048576) + ' MB'); } return new Uint8Array(out); }
   function pngPredictor(d, cols, colors, bpc) { // rows prefixed by a filter byte, as in an xref or object stream
     var bpp = Math.max(1, Math.ceil(colors * bpc / 8)), row = Math.ceil(cols * colors * bpc / 8), out = new Uint8Array(Math.floor(d.length / (row + 1)) * row), prev = new Uint8Array(row);
     for (var r = 0, o = 0; (r + 1) * (row + 1) <= d.length; r++) {
@@ -1126,7 +1145,7 @@
   function codeOf(s) { var c = 0; for (var i = 0; i < s.length; i++) c = c * 256 + s.charCodeAt(i); return c; }
   Pdf.prototype.cmap = function (stm, font) { // a ToUnicode map fills font.uni; an embedded CMap's code space fills font.cs, when the target has those
     var data = this.data(this.get(stm)); if (!data) return;
-    var lx = new Lexer(data, 0), args = [], v, k;
+    var lx = new Lexer(data, 0), args = [], v, k, mapped = 0;
     for (var guard = 0; guard < 2e6; guard++) {
       try { v = lx.value(false); } catch (e) { break; }
       if (v === undefined) break;
@@ -1140,8 +1159,10 @@
         for (k = 0; k + 2 < args.length; k += 3) {
           if (!args[k] || args[k].s === undefined || !args[k + 1] || args[k + 1].s === undefined) continue;
           var lo = codeOf(args[k].s), hi = codeOf(args[k + 1].s), dst = args[k + 2];
-          if (hi < lo || hi - lo > 65535) continue;
-          for (var c = lo; c <= hi; c++) {
+          var span = hi - lo;
+          if (!(span >= 0 && span <= 65535) || args[k].s.length > 4 || (mapped += span + 1) > 1e6) continue; // a font has 65,536 codes at most; a million mapped is many fonts' worth
+          for (var o2 = 0; o2 <= span; o2++) { // counted by offset: "c++" on a code past 2^53 never moves
+            var c = lo + o2;
             if (Array.isArray(dst)) { var d = dst[c - lo]; font.uni[c] = d && d.s !== undefined ? utf16(d.s) : ''; }
             else if (dst && dst.s !== undefined) { var u = utf16(dst.s); font.uni[c] = u ? u.slice(0, -1) + String.fromCharCode(u.charCodeAt(u.length - 1) + c - lo) : ''; } // the last character counts up
           }
@@ -1166,10 +1187,14 @@
       font.cs = cs.cs && cs.cs.length ? cs.cs : [{ len: 2, lo: '\x00\x00', hi: '\xFF\xFF' }]; // Identity-H and the other predefined CMaps
       var desc = this.dict((this.get(fd.DescendantFonts) || [])[0]) || Object.create(null), W = this.get(desc.W) || [];
       font.dw = typeof desc.DW === 'number' ? desc.DW : 1000;
-      for (var i = 0; i < W.length;) {
+      for (var i = 0, widths = 0; i < W.length;) {
         var first = this.get(W[i]), nx = this.get(W[i + 1]);
         if (Array.isArray(nx)) { for (var j = 0; j < nx.length; j++) font.w[first + j] = this.get(nx[j]); i += 2; }
-        else { var wv = this.get(W[i + 2]); for (var c2 = first; c2 <= nx && c2 - first < 65536; c2++) font.w[c2] = wv; i += 3; }
+        else { // counted by offset ("c++" on a code past 2^53 never moves), for real codes only, and a million widths at most
+          var wv = this.get(W[i + 2]), wn = typeof first === 'number' && typeof nx === 'number' && first >= 0 && first <= 0xFFFF ? Math.min(nx - first, 65535) : -1;
+          if (wn >= 0 && (widths += wn + 1) <= 1e6) for (var q = 0; q <= wn; q++) font.w[first + q] = wv;
+          i += 3;
+        }
       }
     } else {
       var e = this.get(fd.Encoding), table, desc2 = this.dict(fd.FontDescriptor) || Object.create(null);
@@ -1252,6 +1277,7 @@
       tm = [tm[0], tm[1], tm[2], tm[3], tm[4] + tx * tm[0], tm[5] + tx * tm[1]];
     };
     for (var guard = 0; guard < 5e7; guard++) {
+      if ((this.ops = (this.ops || 0) + 1) > 2e8) break; // the whole file's share: twelve levels of forms each drawing the next several times is no manuscript
       var v;
       try { v = lx.value(false); } catch (e) { break; }
       if (v === undefined) break;

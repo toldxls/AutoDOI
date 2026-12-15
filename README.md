@@ -4,7 +4,7 @@ Turn messy references into clean ones. Paste a reference list in any style and g
 
 **Use it:** https://toldxls.github.io/AutoDOI/
 
-Everything runs in your browser. Nothing is stored on a server, there is no tracking, and only the identifiers or text you look up are sent to the public scholarly APIs (Crossref, doi.org, OpenAlex, Unpaywall, Europe PMC, Open Library, the NLM Catalog). Install it as an app from the browser menu and it works offline once visited, journal styles you have used included; or download `index.html` and open it, which needs the `data/` folder beside it for style search and title conversion.
+Everything runs in your browser. Nothing is stored on a server and there is no tracking. What you look up (an identifier, or the text of a reference) goes only to the public scholarly services that answer it: Crossref, doi.org and the registration agency it forwards a DOI to (DataCite, mEDRA, JaLC or the EU Publications Office), OpenAlex, Unpaywall, Europe PMC, Open Library and the NLM Catalog. The page also loads files that carry none of your input: fonts from Google Fonts, the citation engine from jsDelivr, and journal styles and abbreviation lists from GitHub. Install it as an app from the browser menu and it works offline once visited, journal styles you have used included; or download `index.html` and open it, which needs the `data/` folder beside it for style search and title conversion.
 
 ## The three tabs
 

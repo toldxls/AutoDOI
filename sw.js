@@ -3,7 +3,7 @@
  * from the cache and refreshed behind; the engine, styles and locales are pinned to commits and the PDF viewer (vendor/pdfjs-<version>/) to
  * its version, so once cached they never change.
  * Lookups (Crossref, doi.org, OpenAlex and the rest) always go to the network and are never cached. */
-var VERSION = '1.18.11'; // keep in step with APP_VERSION (tests/syntax.test.js checks)
+var VERSION = '1.18.12'; // keep in step with APP_VERSION (tests/syntax.test.js checks)
 var CACHE = 'autodoi-' + VERSION;
 var PAGE = ['./', './index.html', './manifest.webmanifest', './icon.svg'];
 var PINNED = /^https:\/\/(?:cdn\.jsdelivr\.net\/npm\/citeproc@|raw\.githubusercontent\.com\/citation-style-language\/(?:styles|locales)\/[0-9a-f]{40}\/)/;
@@ -17,7 +17,8 @@ self.addEventListener('activate', function (ev) {
 self.addEventListener('fetch', function (ev) {
   var req = ev.request; if (req.method !== 'GET') return;
   var url = new URL(req.url), same = url.origin === self.location.origin;
-  var isPage = same && /\/(?:index\.html)?$/.test(url.pathname); // the page itself: only its own path, as an HTML document, may become the offline copy
+  var root = new URL('./', self.location.href).pathname; // where this worker, and so the page, is served from
+  var isPage = same && (url.pathname === root || url.pathname === root + 'index.html'); // the page itself: only its own path, as an HTML document, may become the offline copy (not a folder under it)
   if (req.mode === 'navigate' || isPage) { // the page: network first, the cached copy when offline
     ev.respondWith(fetch(req).then(function (res) {
       var type = (res.headers && res.headers.get && res.headers.get('content-type')) || '';

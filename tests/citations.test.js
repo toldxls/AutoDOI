@@ -175,4 +175,22 @@ eq('a brace in the DOI is percent-encoded so the .bib entry stays balanced', /do
 eq('...and the braces balance', (braced.match(/\{/g) || []).length, (braced.match(/\}/g) || []).length);
 var broken = A.format({ type: 'journal-article', authors: [{ family: 'Smith' }], title: 'T\nline', container: 'J\r\n x', year: '2000' }, 'ris');
 eq('a line break inside a hand-built field is one space in RIS', /TI  - T line\r\nT2  - J x\r\n/.test(broken), true);
+// Control characters never reach an output: a record can carry an escape sequence as an entity or raw, and the command line prints to a terminal
+var CTRL = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]/;
+var esc = A.normalize({ DOI: '10.1/x', type: 'journal-article', title: ['Clear &#27;[2J&#x1b;]0;T&#7; title \u009b31m raw\u001b[0m'], author: [{ given: 'A\u0008', family: 'Lee\u001b]52;c;AAAA\u0007' }], 'container-title': ['J\u0000ournal'], volume: '1\u001b[2J', issued: { 'date-parts': [[2020]] } });
+eq('an escape character deposited as an entity or raw is not in the record', CTRL.test(esc.title + esc.container + esc.volume + esc.authors[0].family + esc.authors[0].given), false);
+eq('...title', esc.title, 'Clear [2J]0;T title 31m raw[0m');
+eq('...journal and family name', esc.container + ' | ' + esc.authors[0].family, 'Journal | Lee]52;c;AAAA');
+var handBuilt = { type: 'journal-article', authors: [{ family: 'Lee\u001b[31m', given: 'A' }], editors: [], title: 'T\u0007itle', container: 'J\u001b]0;x\u0007', year: '2020', doi: '10.1/y' };
+eq('a hand-built record that never met the cleaner is clean in every style and export', A.STYLES.map(function (st) { return st.id; }).concat(['bibtex', 'ris', 'endnote']).every(function (id) { return !CTRL.test(A.format(handBuilt, id)) && (id === 'bibtex' || id === 'ris' || id === 'endnote' || !CTRL.test(A.formatHtml(handBuilt, id))); }), true);
+eq('RIS keeps its own line breaks', /^TY  - JOUR\r\nAU  - Lee\[31m, A\r\n/.test(A.format(handBuilt, 'ris')), true);
+eq('a tab or a line break written as an entity is spacing', A.normalize({ DOI: '10.1/z', type: 'journal-article', title: ['One&#9;two&#10;three'] }).title, 'One two three');
+// An Open Library key is joined to the host to make the record's link: only a path may be
+eq('an Open Library key that is a path gives the link', A.normalize(A.fromOpenLibrary({ key: '/works/OL1W', title: 'T' }, '9780198534532')).url, 'https://openlibrary.org/works/OL1W');
+eq('a key that would name another host gives none', [A.normalize(A.fromOpenLibrary({ key: '.example.net/x', title: 'T' }, '9780198534532')).url, A.normalize(A.fromOpenLibrary({ key: '@example.net/x', title: 'T' }, '9780198534532')).url].join('|'), '|');
+// A record's link is a web address or nothing: the UR or url field of a file can hold anything, and the link goes into references and exports
+var linkOf = function (u) { return A.normalize({ type: 'journal-article', title: ['T'], URL: u }).url; };
+eq('a script, data or file address is not a link', ['javascript:alert(1)', 'JaVaScript:alert(1)', ' data:text/html,x', 'file:///etc/passwd', 'java\tscript:alert(1)', 'java\u0000script:alert(1)'].map(linkOf).join('|'), '|||||');
+eq('web addresses, addresses without a scheme and identifier forms are kept', ['https://example.org/a', 'ftp://ftp.example.org/x', 'www.example.org/a', 'example.org:8080/x', 'doi:10.1/x', 'urn:isbn:9780262035613'].map(linkOf).join(' '), 'https://example.org/a ftp://ftp.example.org/x www.example.org/a example.org:8080/x doi:10.1/x urn:isbn:9780262035613');
+eq('a record with a DOI and a script address falls back to the DOI link', A.normalize({ type: 'journal-article', title: ['T'], DOI: '10.1/x', URL: 'javascript:alert(1)' }).url, 'https://doi.org/10.1/x');
 console.log(pass + ' passed, ' + fail + ' failed');

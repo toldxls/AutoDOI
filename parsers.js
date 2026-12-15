@@ -33,7 +33,8 @@
       else if (c === '>') { if (open < 0) { cut = i; break; } open = -1; }
     }
     if (cut === d.length && open >= 0) cut = open; // unclosed '<'
-    return d.slice(0, cut).replace(/[.,;:]+$/, '');
+    while (cut > 0 && '.,;:'.indexOf(d.charAt(cut - 1)) !== -1) cut--; // trailing punctuation, counted back from the end (the pattern /[.,;:]+$/ retries from every dot of a long run)
+    return d.slice(0, cut);
   }
 
   function monthNum(s) {
@@ -89,7 +90,7 @@
     if (/,\s*$/.test(s)) return { name: trim(s.replace(/,\s*$/, '')) };
     var parts = s.split(',').map(trim);
     // "Press, William H." and "Service, Robert" are people: one capitalised word, then initials or a given name; "Geological Survey, Ohio" is not
-    var personShaped = parts.length > 1 && /^[A-Z][^\s]*$/.test(parts[0]) && /^(?:[A-Z][a-z]+|[A-Z]\.?)(?:[\s.\-]*[A-Z]\.?)*$/.test(parts[1]);
+    var personShaped = parts.length > 1 && /^[A-Z][^\s]*$/.test(parts[0]) && /^(?:[A-Z][a-z]+(?:(?:[\s.\-]*[A-Z])+\.?)?|[A-Z](?:[\s.\-]*[A-Z])*\.?)$/.test(parts[1]); // one way to read each initial: "A.A.A. … !" took the older form, where a dot could close one initial or open the next, exponential time
     var vancouver = parts.length === 1 && /^[A-Z][a-z]+(?:\s[A-Z][a-z]+)?\s[A-Z]{1,3}$/.test(s);  // "Bank JA", "Press WH": a family name + initials
     if (ORG_WORDS.test(s) && !vancouver && (parts.length === 1 || (ORG_WORDS.test(parts[0]) && !personShaped))) return { name: s }; // "History, C.M. of N." never
     if (parts.length === 1) {
@@ -116,7 +117,10 @@
         var compact = part.replace(/[\s\-‐‑–]/g, '');
         if (/^(97[89]\d{9}[\dXx]|\d{9}[\dXx])$/.test(compact) && !/^\d{4}-\d{3}[\dXx]$/.test(part)) { addIsbn(part.replace(/\s+/g, '-')); return; }
         part.split(/\s+/).forEach(function (tok) {
-          tok = tok.replace(/^[^\dXx]+|[^\dXx]+$/g, '');
+          var t0 = 0, t1 = tok.length; // what is not a digit or X comes off both ends, counted in (the pattern retried from every character of a long word)
+          while (t0 < t1 && !/[\dXx]/.test(tok.charAt(t0))) t0++;
+          while (t1 > t0 && !/[\dXx]/.test(tok.charAt(t1 - 1))) t1--;
+          tok = tok.slice(t0, t1);
           if (/^\d{4}-\d{3}[\dXx]$/.test(tok) || /^\d{7}[\dXx]$/.test(tok)) addIssn(tok);
           else if (/^(97[89]\d{9}[\dXx]|\d{9}[\dXx])$/.test(tok.replace(/-/g, ''))) addIsbn(tok);
         });
@@ -154,7 +158,7 @@
     if (f.institution) m.institution = [{ name: f.institution }];
     if (f.protectWords && f.protectWords.length) m['protect-words'] = f.protectWords;
     if (f.event) m.event = { name: f.event };
-    if (!trim(String(f.title || '').replace(/<[^>]*>/g, ''))) m.untitled = true;
+    if (!trim(noTags(String(f.title || '')))) m.untitled = true;
     return m;
   }
 
@@ -206,7 +210,7 @@
       else { cont(line); lastGood = j; }
     }
     var out = {};
-    for (var t in tags) if (has(tags, t)) out[t] = tags[t].map(function (parts) { var v = parts.join('\n'); return trim(/<[a-z]/i.test(v) ? v : v.replace(/\s*\n\s*/g, ' ')); }); // a line break next to <sup> matters ("125\nI"); otherwise pieces join with a space
+    for (var t in tags) if (has(tags, t)) out[t] = tags[t].map(function (parts) { var v = parts.join('\n'); return trim(/<[a-z]/i.test(v) ? v : v.replace(/\s+/g, function (w) { return w.indexOf('\n') === -1 ? w : ' '; })); }); // a line break next to <sup> matters ("125\nI"); otherwise pieces join with a space
     var onlyStart = nKnown <= 1 && lastGood === i;
     return { tags: out, nKnown: nKnown, end: lastGood, emptyBeforeStart: onlyStart && ownStart };
   }
@@ -238,7 +242,7 @@
     f.volume = g('VL'); f.issue = g('IS');
     var m1 = g('M1');
     if (!f.issue && f.type === 'journal-article' && m1.length <= 6 && /^[A-Za-z]?\d+[A-Za-z]?([-–\/]\d+)?$/.test(m1)) f.issue = m1;
-    var sp = g('SP').replace(/\s*[-–—]+\s*/g, '-'), ep = g('EP');
+    var sp = tightDash(g('SP')), ep = g('EP');
     if (/^(BOOK|EBOOK|EDBOOK|THES|RPRT)$/.test(ty) && /^\d+(\s*pp?\.?)?$/.test(sp) && !ep) { f.numPages = sp.replace(/\D/g, ''); sp = ''; } // "SP - 237" on a book = 237 pages
     f.pages = sp && ep && ep !== sp && !/\d-\S/.test(sp) ? sp + '-' + ep : (sp || ep);
     var py = parseDate(g('PY')), da = parseDate(g('DA'));
@@ -273,13 +277,13 @@
   function enwRecord(tags) {
     var g = function (t) { return tags[t] ? tags[t][0] : ''; }, all = function (t) { return tags[t] || []; };
     var f = blank('enw', tags);
-    f.type = ENW_TYPES[g('0').toLowerCase()] || 'other';
+    f.type = (has(ENW_TYPES, g('0').toLowerCase()) && ENW_TYPES[g('0').toLowerCase()]) || 'other';
     f.authors = all('A').map(nameFromTagged); f.authorOthers = all('A').some(isOthers); // "%A et al."
     f.editors = all('E').map(nameFromTagged); f.editorOthers = all('E').some(isOthers);
     f.title = g('T'); f.container = g('J') || g('B'); f.series = g('S');
     if (f.type === 'book' && !g('J') && f.container && !f.series) { f.series = f.container; f.container = ''; } // Book: %B is the series
     f.shortTitle = g('!');
-    f.volume = g('V'); f.issue = g('N'); f.pages = g('P').replace(/\s*[-–—]+\s*/g, '-');
+    f.volume = g('V'); f.issue = g('N'); f.pages = tightDash(g('P'));
     var d8 = parseDate(g('8')), dy = parseDate(g('D'));
     f.date = { y: d8.y || dy.y, m: d8.m || dy.m, d: d8.d || dy.d };
     f.accessed = parseDate(g('['));
@@ -317,6 +321,27 @@
   for (var gk in GREEK) if (has(GREEK, gk)) SYMBOLS[gk] = GREEK[gk];
   var FORMAT_CMDS = /\\(emph|textit|textbf|textsc|texttt|textrm|textsf|textnormal|textup|mkbibemph|mkbibquote|mkbibitalic|mkbibbold|url|enquote|MakeUppercase|MakeLowercase|uppercase|lowercase|mathrm|mathit|mathbf|mathsf|mathtt|mathnormal|text|mbox|ensuremath)\s*\{/g;
 
+  // The same answer for every '{' of one long text, worked out in a single pass: a file of thousands of unclosed "@comment{" lines
+  // otherwise scans to its end once for each.
+  var braces = { src: null, close: null };
+  function closerOf(src, i) {
+    if (braces.src !== src) {
+      var close = new Int32Array(src.length).fill(src.length - 1), stack = [];
+      for (var j = 0; j < src.length; j++) { var c = src.charCodeAt(j); if (c === 123) stack.push(j); else if (c === 125 && stack.length) close[stack.pop()] = j; }
+      braces = { src: src, close: close };
+    }
+    return braces.close[i];
+  }
+  // "<…>" pieces removed, as /<[^>]*>/g does, without that pattern's rescans of a title made of "<" with no ">" after them
+  function noTags(s) {
+    var out = '', at = 0, lt, gt;
+    while ((lt = s.indexOf('<', at)) !== -1 && (gt = s.indexOf('>', lt)) !== -1) { out += s.slice(at, lt); at = gt + 1; }
+    return out + s.slice(at);
+  }
+  // "12 – 34" -> "12-34": a run of dashes and the spaces around it become one hyphen (as /\s*[-–—]+\s*/g, which retried from every space of a long run)
+  function tightDash(s) {
+    return s.replace(/[-–—]+\s*/g, '-').replace(/\s+/g, function (w, at, all) { return all.charAt(at + w.length) === '-' ? '' : w; });
+  }
   function matchBrace(s, i) { // index of the '}' closing the '{' at i (end of string if unbalanced)
     var depth = 0;
     for (var j = i; j < s.length; j++) {
@@ -530,7 +555,7 @@
     };
     if (type === 'comment' || type === 'preamble') {
       if (open === '{') {
-        var e = matchBrace(src, pos - 1);
+        var e = closerOf(src, pos - 1);
         if (src.charAt(e) !== '}') { // unbalanced: stop at the next entry line
           for (var q = pos; q < n; q++) if (src.charAt(q) === '\n' && atEntryLine(src, q)) break;
           e = q - 1;
@@ -573,9 +598,13 @@
 
   // biblatex xdata= and BibTeX crossref= inheritance (parents may appear after the child)
   function resolveBib(entries) {
-    var byKey = {};
-    entries.forEach(function (e) { var k = String(e.key || '').toLowerCase(); if (k && !has(byKey, k)) byKey[k] = e; });
+    var byKey = Object.create(null); // keyed by the file's own citation keys
+    entries.forEach(function (e, i) { e.at = i; var k = String(e.key || '').toLowerCase(); if (k && !(k in byKey)) byKey[k] = e; });
+    // each entry's fields with its parents' are worked out once per depth: two entries naming each other many times over would
+    // otherwise be expanded again at every mention, four levels deep
+    var memo = [[], [], [], [], []];
     var withXdata = function (e, depth) {
+      if (depth && memo[depth][e.at]) return memo[depth][e.at]; // a parent's fields are only read; the entry's own (depth 0) are filled in further below, so they are built fresh
       var f = {}, k;
       for (k in e.fields) if (has(e.fields, k)) f[k] = e.fields[k];
       if (f.xdata && depth < 4) {
@@ -586,6 +615,7 @@
           for (var j in pf) if (has(pf, j) && !has(f, j) && j !== 'xdata') f[j] = pf[j];
         });
       }
+      if (depth) memo[depth][e.at] = f;
       return f;
     };
     var resolved = function (e, depth) {
@@ -605,7 +635,7 @@
     var g = function (k) { return has(fl, k) ? deLatex(fl[k]) : ''; };
     var gh = function (k) { return has(fl, k) ? deLatex(fl[k], true) : ''; };
     var f = blank('bibtex', { entrytype: type, key: key, fields: fields });
-    f.type = BIB_TYPES[type] || 'other';
+    f.type = (has(BIB_TYPES, type) && BIB_TYPES[type]) || 'other';
     var note = g('note');
     if (f.type === 'other' && /^(preprint|dataset|software)$/i.test(note)) f.type = { preprint: 'posted-content', dataset: 'dataset', software: 'software' }[note.toLowerCase()];
     if (type === 'misc' && f.type === 'other' && fl.isbn && !fl.volume && !fl.number) f.type = (fl.booktitle || fl.journal) ? 'book-chapter' : 'book'; // Crossref's @misc for books and encyclopedia entries
@@ -629,7 +659,7 @@
     f.url = urlClean(fl.url) || (howUrl ? urlClean(fl.howpublished) : '');
     f.doi = doiOf(idClean(fl.doi)) || doiOf(f.url);
     f.abstract = g('abstract'); f.language = g('language') || g('langid'); f.edition = g('edition');
-    f.genre = g('type') || BIB_GENRE[type] || ''; f.numPages = g('pagetotal');
+    f.genre = g('type') || (has(BIB_GENRE, type) && BIB_GENRE[type]) || ''; f.numPages = g('pagetotal');
     var eprint = trim(fl.eprint || ''), etype = trim(fl.eprinttype || fl.archiveprefix || '').toLowerCase();
     var arxivId = eprint.replace(/^arxiv:/i, '');
     if (arxivId && (etype === 'arxiv' || (!etype && /^\d{4}\.\d{4,5}(v\d+)?$/.test(arxivId))) && /^(other|posted-content)$/.test(f.type)) {

@@ -152,7 +152,7 @@ async function mockNetwork(page, base, log) {
     if (/eutils\.ncbi\.nlm\.nih\.gov\/entrez\/eutils\/esummary\.fcgi/.test(url)) return json(route, { result: { '0410462': { medlineta: 'Nature', titlemainlist: [{ title: 'Nature.' }] }, '2985213R': { medlineta: 'Lancet', titlemainlist: [{ title: 'Lancet.' }] } } });
     // Open Library: an edition record whose "by" statement is missing, so the names come from its author records
     if (/openlibrary\.org\/isbn\/9780262035613\.json/.test(url)) return json(route, { title: 'Deep learning', publish_date: 'November 18, 2016', publishers: ['The MIT Press'], publish_places: ['Cambridge, Massachusetts'],
-      number_of_pages: 775, series: ['Adaptive computation and machine learning'], authors: [{ key: '/authors/OL7A' }, { key: '/authors/OL8A' }] });
+      number_of_pages: 775, series: ['Adaptive computation and machine learning'], authors: [{ key: '/authors/OL7A' }, { key: '/authors/OL8A' }, { key: '.example.net/a' }, { key: '@example.net/a' }, { key: ':8443/a' }, {}] }); // the last four are not author keys: joined to the host they would name another one
     if (/openlibrary\.org\/authors\/OL7A\.json/.test(url)) return json(route, { name: 'Ian Goodfellow' });
     if (/openlibrary\.org\/authors\/OL8A\.json/.test(url)) return json(route, { personal_name: 'Yoshua Bengio' });
     // Europe PMC: the sample paper's PubMed ID
@@ -1280,6 +1280,14 @@ async function runFlows(browser, base, dark, cslReady) {
   await page.click('#tab-export');
   await page.evaluate(function () { try { localStorage.removeItem('autodoi.batch'); } catch (e) {} });
   await page.fill('#export-input', ''); await page.selectOption('#split-mode', 'lines');
+  // A pasted line is the key its match is remembered under: a line reading "__proto__" must be a key like any other, not Object.prototype
+  await page.fill('#export-input', '__proto__\nconstructor');
+  await page.click('#export-go');
+  await page.waitForFunction(function () { return document.querySelectorAll('#export-matches .match').length === 2 && !document.querySelector('#export-go').disabled; }, null, { timeout: 15000 });
+  await page.waitForTimeout(600); // the memory is written 400 ms after the last change
+  var polluted = await page.evaluate(function () { var o = {}, own = []; ['record', 'level', 'via', 'inc', 'v', 't', 'hits', 'alt', 'keep'].forEach(function (k) { if (o[k] !== undefined || Object[k] !== undefined) own.push(k); }); var m = JSON.parse(localStorage.getItem('autodoi.batch') || '{}'); return { leaked: own, keys: Object.keys(m.rows || {}).sort() }; });
+  check(name('a line reading __proto__ or constructor is remembered as a row and writes nothing onto other objects'), polluted.leaked.length === 0 && polluted.keys.indexOf('__proto__') !== -1 && polluted.keys.indexOf('constructor') !== -1, JSON.stringify(polluted).slice(0, 300));
+  await page.fill('#export-input', '');
   await page.evaluate(function () { try { localStorage.removeItem('autodoi.batch'); } catch (e) {} });
   check(name('no page errors at the end'), s.state.errors.length === 0, s.state.errors.join(' | '));
   await s.ctx.close();
@@ -1302,6 +1310,7 @@ async function identifierFlows(browser, base) {
   check(name('the ISBN went to Crossref for a DOI, then Open Library for the edition and its two authors'), [/api\.crossref\.org\/works\?.*filter=isbn:9780262035613/, /openlibrary\.org\/isbn\/9780262035613\.json/, /authors\/OL7A\.json/, /authors\/OL8A\.json/].every(function (re) { return asked.some(function (u) { return re.test(u); }); }), asked.join(' '));
   check(name('Crossref\'s journal articles for that search are not taken for the book'), !/Kucsko/.test(text), text.slice(0, 200));
   check(name('a book from Open Library has no Open Library link in its reference'), !/openlibrary\.org/.test(text));
+  check(name('only author keys are asked for: a key that would name another host is skipped, not sent and refused'), asked.filter(function (u) { return /authors|example\.net|:8443/.test(u); }).length === 2 && !s.state.errors.some(function (e) { return /example\.net|8443|Content Security Policy/i.test(e); }), asked.join(' ') + ' | ' + s.state.errors.join(' | '));
   check(name('names from author records are not flagged for checking'), !/Check authors/.test(text));
   text = await lookUp('PMID: 23903748');
   check(name('a PubMed ID is resolved through Europe PMC to the paper'), /Kucsko/.test(text) && /Nanometre-scale thermometry/.test(text) && s.state.requests.some(function (u) { return /europepmc.*EXT_ID%3A23903748/.test(u); }), text.slice(0, 200));

@@ -196,7 +196,7 @@
       issued: { 'date-parts': [year ? [Number(year)] : []] },
       ISBN: [isbn || (doc.isbn || [])[0] || ''],
       'number-of-pages': doc.number_of_pages_median ? String(doc.number_of_pages_median) : '',
-      URL: doc.key ? 'https://openlibrary.org' + doc.key : '',
+      URL: /^\/[\w\/.-]+$/.test(doc.key || '') ? 'https://openlibrary.org' + doc.key : '', // a key that is not a path (".example.net/x") would name another host
       source: 'openlibrary'
     };
   }
@@ -272,6 +272,7 @@
       if (e.charAt(0) !== '#') return Object.prototype.hasOwnProperty.call(ENTITIES, e) ? ENTITIES[e] : all;
       var n = /^#[xX]/.test(e) ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
       if (!(n > 0) || n > 0x10FFFF || (n >= 0xD800 && n <= 0xDFFF) || (n >= 0xE000 && n <= 0xF8FF) || n >= 0xF0000) return '';
+      if ((n < 32 && n !== 9 && n !== 10 && n !== 13) || (n >= 0x7F && n <= 0x9F)) return ''; // "&#27;" is an escape character, not text
       if (n > 0xFFFF) { n -= 0x10000; return String.fromCharCode(0xD800 + (n >> 10), 0xDC00 + (n & 0x3FF)); }
       return String.fromCharCode(n);
     });
@@ -279,6 +280,9 @@
   // A real tag: "<sub>", "</mml:math>", "<br/>", "<a href=…>", or an HTML comment; "CD4 <200 cells/µL and viral load >1000" is text
   // (the comment opener is spelled with an escape so this file can be inlined into index.html)
   var TAG_RE = /<\/?[A-Za-z][\w:.-]*(?:\s[^<>]*)?\/?>|<\x21--[\s\S]*?--\x3e/g;
+  // Control characters (escape, bell, backspace, the C1 block) are never part of a reference: a record or a pasted line carrying them
+  // would otherwise reach a terminal through the command line, or a file through an export. Tab, line feed and return are spacing.
+  var CONTROL_RE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]/g;
   // Tags removed, entities decoded, whitespace collapsed; private-use formatting markers removed unless keepMarks
   function cleanText(s, keepMarks) {
     if (s === undefined || s === null || (typeof s === 'object' && !Array.isArray(s))) return ''; // "[object Object]" is not text
@@ -286,6 +290,7 @@
     if (t.indexOf('lt;') !== -1) { t = t.replace(ENCODED_TAG, '<$1>'); ENCODED_TAG.lastIndex = 0; } // "&lt;i&gt;" is markup, not text
     t = decodeEntities(t.replace(TAG_RE, ''))
       .replace(/[\u200B\u200E\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g, '')  // zero-width space, bidi controls (ZWJ/ZWNJ are spelling)
+      .replace(CONTROL_RE, '')
       .replace(/[\uE007-\uF8FF]|[\uDB80-\uDBFF][\uDC00-\uDFFF]/g, ''); // publisher private-use glyphs (Elsevier U+E5F8) have no meaning here
     if (!keepMarks) t = t.replace(PUA_RE, '');
     return t.replace(/\s+/g, ' ').replace(/ ([,;:.!?])(?= |$)/g, '$1').trim(); // "Endodontics , Third Edition": a stray space before punctuation is a typing slip, not text
@@ -1085,7 +1090,7 @@
     var r = {
       type: type,
       doi: doi,
-      url: m.URL || (doi ? 'https://doi.org/' + doi : ''),
+      url: webUrl(m.URL) || (doi ? 'https://doi.org/' + doi : ''),
       title: trimPunct(stripMarks(tm)),
       titleMarked: tm,
       subtitle: stripMarks(markup(subSrc)),
@@ -1283,6 +1288,9 @@
       try { return encodeURIComponent(c); } catch (e) { return c; } // a lone surrogate cannot be encoded
     });
   }
+  // A record's link is a web address or nothing: "javascript:…" or "file:…" in a file's UR/url field is not one, and the link is
+  // printed in references and written into exports that other programs open. An address without a scheme ("www.example.org", "example.org:8080/x") is kept, as are the identifier forms doi:, hdl:, urn: and info:.
+  function webUrl(u) { u = String(u === undefined || u === null ? '' : u).replace(CONTROL_RE, '').trim(); var probe = u.replace(/\s+/g, ''); return /^[a-z][a-z0-9+\-]*:/i.test(probe) && !/^(?:(?:https?|ftps?):\/\/|(?:doi|hdl|urn|info):)/i.test(probe) ? '' : u; } // a browser reads "java<tab>script:" as one word
   function doiLink(r) { return r.doi ? doiUrl(r.doi) : r.url; }
   function endsPunct(s) { return /[.?!][\uE000-\uE005]*[\u201D\u2019"']?$/.test(s); } // a closing quote after the mark still ends the sentence: “Dr. House.”
   function dot(s) { return s ? (endsPunct(s) ? s : s + '.') : ''; }
@@ -2114,7 +2122,7 @@
     for (var i = 0; i < all.length; i++) {
       if (all[i].id === styleId) {
         var out = all[i].fn(r, o.n);
-        return (all[i].rich ? stripTags(out) : out).replace(ANY_PUA, '');
+        return (all[i].rich ? stripTags(out) : out).replace(ANY_PUA, '').replace(CONTROL_RE, '');
       }
     }
     throw new Error('Unknown style: ' + styleId);
@@ -2127,7 +2135,7 @@
     record = record || {};
     var o = opts && typeof opts === 'object' ? opts : { n: opts };
     var r = withYearSuffix(withDisplayTitle(harden(record.authors ? record : normalize(record))), styleId, o);
-    for (var i = 0; i < STYLES.length; i++) if (STYLES[i].id === styleId) return STYLES[i].fn(r, o.n).replace(HTML_ALLOWED, '&lt;').replace(ANY_PUA, '');
+    for (var i = 0; i < STYLES.length; i++) if (STYLES[i].id === styleId) return STYLES[i].fn(r, o.n).replace(HTML_ALLOWED, '&lt;').replace(ANY_PUA, '').replace(CONTROL_RE, '');
     throw new Error('Unknown text style: ' + styleId);
   }
 

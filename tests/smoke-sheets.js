@@ -21,6 +21,10 @@ t('map scalar', ctx.map_('x', s => s + '!'), v => v === 'x!');
 t('map range', ctx.map_([['a', ''], [2, 'b']], (s, r, c, n) => s + r + c + (n ? 'N' : '')), v => isRange(v, 2, 2) && v[0][0] === 'a00' && v[1][1] === 'b11');
 t('map width5 scalar', ctx.map_('x', s => [s, 'T'], 5), v => isRange(v, 1, 5) && v[0][0] === 'x' && v[0][1] === 'T' && v[0][4] === '');
 t('map width5 range mixed', ctx.map_([['a'], ['']], (s) => s ? [s, 'T', 'J', '2020', 0.9] : '', 5), v => isRange(v, 2, 5) && v[0][4] === 0.9 && v[1].every(c => c === ''));
+// a result that would be a formula once the sheet is saved as CSV and opened in a spreadsheet program gets a leading apostrophe
+t('a result beginning with = + - @ is made inert', ['=HYPERLINK("https://example.net","x")', '+1', '-2+3', '@SUM(1)', '\tx'].map(x => ctx.map_('q', () => x)), v => v.join('|') === '\'=HYPERLINK("https://example.net","x")|\'+1|\'-2+3|\'@SUM(1)|\'\tx');
+t('...in a details row too, and numbers and ordinary text are left alone', ctx.map_('q', () => ['10.1/x', '=1+1', 'J', '2020', 0.9], 5), v => isRange(v, 1, 5) && v[0].join('|') === '10.1/x|\'=1+1|J|2020|0.9');
+t('...an ordinary citation and a negative number are untouched', [ctx.map_('q', () => 'Lee, A. (2020). Title.'), ctx.map_('q', () => -3)], v => v[0] === 'Lee, A. (2020). Title.' && v[1] === -3);
 t('cellAt scalar', ctx.cellAt_('Nature', 3, 0), v => v === 'Nature');
 t('cellAt range', [ctx.cellAt_([['Nature'], ['Science']], 1, 0), ctx.cellAt_([['Nature'], ['Science']], 7, 0)], v => v[0] === 'Science' && v[1] === 'Science'); // past the end: the last row carries on
 t('idToDoi number', ctx.idToDoi_('2019', true), v => v === null || v === '');

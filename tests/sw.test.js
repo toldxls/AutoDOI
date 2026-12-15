@@ -102,6 +102,11 @@ function cached(url) { var c = store[CACHE] || {}; return c[key(url)]; }
   var md = fire('fetch', Req(BASE + 'README.md', { mode: 'navigate' })); res = await md.promise; await md.waited; await settle();
   check('navigating to README.md is answered from the network', res && res.body === '# AutoDOI readme', JSON.stringify(res));
   check('navigating to README.md must not replace the offline page', cached('./index.html').body === 'fresh page', 'index.html in cache is now: ' + cached('./index.html').body);
+  net = function () { return Promise.resolve(Res(200, '<html>another page</html>', 'text/html; charset=utf-8')); };
+  var sub = fire('fetch', Req(BASE + 'docs/', { mode: 'navigate' })); res = await sub.promise; await sub.waited; await settle();
+  check('an HTML page in a folder under the page must not replace the offline page', res && res.body === '<html>another page</html>' && cached('./index.html').body === 'fresh page', 'index.html in cache is now: ' + cached('./index.html').body);
+  var subIndex = fire('fetch', Req(BASE + 'docs/index.html', { mode: 'navigate' })); await subIndex.promise; await subIndex.waited; await settle();
+  check('nor its index.html', cached('./index.html').body === 'fresh page', 'index.html in cache is now: ' + cached('./index.html').body);
   net = function () { return Promise.resolve(Res(200, 'PK...', 'application/octet-stream')); };
   var bin = fire('fetch', Req(BASE, { mode: 'navigate' })); res = await bin.promise; await bin.waited; await settle();
   check('a non-HTML answer on the page path is passed through', res && res.body === 'PK...', JSON.stringify(res));

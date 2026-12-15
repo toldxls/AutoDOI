@@ -1549,6 +1549,7 @@
   // "SIO2" -> "SiO2", "40AR" -> "40Ar", "0.5H2O" -> "0.5H2O", "MNV2O6" -> "MnV2O6"; null if no parse.
   // Fewest symbols wins; a rare two-letter reading costs extra, so "CO2" is C + O2.
   function parseFormula(p) {
+    if (p.length > 80) return null; // no formula is this long, and each position below keeps a list of everything after it
     var m = /^([\d.]*)([A-Z0-9.]*)$/.exec(p);
     if (!m || !m[2] || !/^[A-Z]/.test(m[2])) return null;
     var s = m[2], n = s.length, best = [];

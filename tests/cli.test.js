@@ -172,6 +172,32 @@ var t0 = Date.now();
   eq('a PubMed ID and a PMC ID: each resolved through Europe PMC, as the page asks it', [code, t.outs.length, /^Kucsko, G\./.test(t.outs[0]), calls.some(function (u) { return /query=EXT_ID%3A23903748%20AND%20SRC%3AMED/.test(u); }), calls.some(function (u) { return /query=PMCID%3APMC4221854/.test(u); })], [0, 2, true, true, true]);
   t = io(); code = await cli.run(['PMID:11111111'], t);
   eq('a PubMed ID Europe PMC has no DOI for: named on stderr, exit 1', [code, /PMID:11111111: No DOI known for 11111111/.test(t.errs[0])], [1, true]);
+  // Nothing printed may drive the terminal: a record's escape sequences, and the reference text and error messages echoed on stderr
+  var escWork = JSON.parse(JSON.stringify(work)); escWork.message.title = ['Clear &#27;[2J&#27;]0;T&#7; screen']; escWork.message.author[0].family = 'Kuc\u001b[31msko';
+  global.fetch = async function (url, opts) {
+    calls.push(url);
+    if (/api\.crossref\.org\/works\/10\.1038%2Fnature12373/.test(url)) return answer(200, escWork);
+    if (/ebi\.ac\.uk\/europepmc/.test(url)) return answer(200, { resultList: { result: [] } });
+    return stub(url, opts);
+  };
+  var CTRL = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]/, printed = function (x) { return x.outs.concat(x.errs).join('\n'); };
+  t = io(); await cli.run(['10.1038/nature12373', '--style', 'all'], t);
+  eq('a record carrying escape sequences prints none of them, in any style', [CTRL.test(printed(t)), /Clear \[2J\]0;T screen/.test(t.outs[0]), /BibTeX:/.test(t.outs[0])], [false, true, true]);
+  t = io('No such paper \u001b]0;title\u0007 anywhere \u009b2J 1999'); code = await cli.run(['--match'], t);
+  eq('the reference text echoed on stderr carries none either', [CTRL.test(printed(t)), /no match\tNo such paper \]0;title anywhere 2J 1999/.test(t.errs.join('\n'))], [false, true]);
+  t = io(); await cli.run(['10.1038/nature12373', '--json'], t);
+  eq('--json is still valid JSON', JSON.parse(t.outs[0])[0].doi, '10.1038/nature12373');
+  // An Open Library edition names its authors by key, and the key is joined to the host: only an author key is asked for
+  calls = [];
+  global.fetch = async function (url, opts) {
+    calls.push(url);
+    if (/openlibrary\.org\/isbn\/9780198534532\.json/.test(url)) return answer(200, { title: 'Introduction to the Theory of Numbers', publishers: ['Clarendon Press'], publish_date: '1938', authors: [{ key: '.example.net/a' }, { key: '@example.net/a' }, { key: ':8443/a' }, { key: '/authors/OL1A/../../x' }, { key: '/authors/OL2A' }, {}] });
+    if (/openlibrary\.org\/authors\/OL2A\.json/.test(url)) return answer(200, { name: 'E. M. Wright' });
+    if (/api\.crossref\.org/.test(url)) return answer(200, { message: { items: [] } });
+    return answer(404, {});
+  };
+  t = io(); code = await cli.run(['9780198534532'], t);
+  eq('only the author key that is one is fetched, from openlibrary.org', [calls.filter(function (u) { return !/^https:\/\/(?:openlibrary\.org|api\.crossref\.org)\//.test(u); }), calls.filter(function (u) { return /authors/.test(u); }), /^Wright, E\. M\. \(1938\)/.test(t.outs[0] || '')], [[], ['https://openlibrary.org/authors/OL2A.json'], true]);
   global.fetch = stub;
   eq('the suite runs without real waiting (the throttle is injected)', Date.now() - t0 < 2000, true);
   console.log(pass + ' passed, ' + fail + ' failed'); process.exitCode = fail ? 1 : 0;

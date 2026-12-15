@@ -27,7 +27,8 @@
   function splitAtDois(chunk) { // two DOIs in one chunk means two references were glued together
     var m, cuts = [], re = new RegExp(DOI_ANY.source, 'g'), last = '', lastEnd = 0;
     while ((m = re.exec(chunk))) { // "doi:10.x/y. Available from: https://…/10.x/y": the same DOI again a few words on is a link to it, not a second reference
-      var d = m[0].toLowerCase().replace(/[.,;:)\]]+$/, ''), gap = chunk.slice(lastEnd, m.index);
+      var d = m[0].toLowerCase(), dEnd = d.length; while (dEnd > 0 && '.,;:)]'.indexOf(d.charAt(dEnd - 1)) !== -1) dEnd--; // trailing punctuation, counted back from the end (the pattern /[.,;:)\]]+$/ retries from every dot of a long run)
+      d = d.slice(0, dEnd); var gap = chunk.slice(lastEnd, m.index);
       if (!(d === last && gap.length < 120 && !/\b(?:1[5-9]|20)\d{2}\b/.test(gap))) cuts.push(re.lastIndex);
       last = d; lastEnd = re.lastIndex;
     }
@@ -194,8 +195,9 @@
       });
     }
     var single = parts.length === 1;
+    var allTitles = null, everyTitle = function () { if (allTitles === null) allTitles = parts.every(function (p) { return looksLikeTitle(p); }); return allTitles; }; // asked once, not once for every short line
     return fillDashes(parts.map(function (l) { if (ID_LINE.test(l) || /^(https?:\/\/|doi:|10\.\d{4,9}\/)/i.test(l)) return l.trim(); return l.replace(/^\s*(\[\d{1,4}\]|\d{1,4}[.)]|[\u2022\-\u2013\u2014*\u00B7])\s*/, '').trim(); })
-      .filter(function (l) { return single ? (l.length > 8 || ID_LINE.test(l) || BARE_NUMBER.test(l) || looksLikeTitle(l)) : !isFurniture(l) && !BARE_NUMBER.test(l) && (l.length > 8 || ID_LINE.test(l) || (looksLikeTitle(l) && parts.every(function (p) { return looksLikeTitle(p); }))); }) // "oldsite" alone, or a list of mineral names, is a search, not debris; a heading or a page number is
+      .filter(function (l) { return single ? (l.length > 8 || ID_LINE.test(l) || BARE_NUMBER.test(l) || looksLikeTitle(l)) : !isFurniture(l) && !BARE_NUMBER.test(l) && (l.length > 8 || ID_LINE.test(l) || (looksLikeTitle(l) && everyTitle())); }) // "oldsite" alone, or a list of mineral names, is a search, not debris; a heading or a page number is
       .reduce(function (acc, l) { return acc.concat(splitAtDois(l).reduce(function (a2, x) { return a2.concat(splitGlued(x)); }, [])); }, [])); // a line can still hold two references run together
   }
   function splitReferences(text, mode) {

@@ -308,12 +308,16 @@ function flatten_(input) {
 // Apply fn(text, row, col, isNumber) to a scalar or a 2-D range; errors become cell text instead of #ERROR!.
 // When `width` > 0 each result is a row of that many columns (padded), so the output is never ragged; the input must then be a
 // single column, since a row of results per input cell could not keep a multi-column range's shape.
+// A result is text from a service's record. Sheets shows what a function returns as text, but a sheet saved as CSV and opened in
+// Excel or LibreOffice would run a cell that begins "=", "+", "-" or "@" as a formula; such a result gets a leading apostrophe.
+function inert_(v) { return typeof v === 'string' && /^[=+\-@\t\r]/.test(v) ? "'" + v : v; }
 function map_(input, fn, width) {
   if (width && Array.isArray(input) && input.some(function (row) { return row.length > 1; })) return [['Give a single column of titles for the details form']];
   var one = function (v, r, c) {
     var res;
     try { res = fn(cellText_(v), r, c, typeof v === 'number'); }
     catch (e) { res = 'Error: ' + e.message; }
+    res = Array.isArray(res) ? res.map(inert_) : inert_(res);
     if (!width) return res;
     var row = Array.isArray(res) ? res.slice(0, width) : [res];
     while (row.length < width) row.push('');

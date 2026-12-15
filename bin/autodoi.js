@@ -66,6 +66,7 @@ async function pmidToDoi(pm) {
   return hit.doi;
 }
 var OL_SEARCH_FIELDS = 'key,title,subtitle,author_name,publisher,first_publish_year,publish_year,publish_place,number_of_pages_median,isbn'; // what A.fromOpenLibrary reads
+var OL_AUTHOR_KEY = /^\/authors\/OL\d+A$/; // the key is joined to the host: anything else (".example.net/x") would name another one
 async function fetchIsbn(isbn, email) { // as the page asks: Crossref for the book's DOI, Open Library's edition record, its author records,
   // then the work search; A.fromOpenLibraryEdition and A.bookRecord read the answers, as on the page
   var items = [], ol = null, ed = null;
@@ -73,7 +74,7 @@ async function fetchIsbn(isbn, email) { // as the page asks: Crossref for the bo
   try { ed = await getJson('https://openlibrary.org/isbn/' + isbn + '.json'); ol = A.fromOpenLibraryEdition(ed, isbn); } catch (e) { /* try the work search */ }
   if (ol && !ol.author && !ol.editor && ed.authors && ed.authors.length) {
     var names = [];
-    for (var i = 0; i < Math.min(ed.authors.length, 12); i++) { try { var p = await getJson('https://openlibrary.org' + ed.authors[i].key + '.json'); names.push(p.name || p.personal_name || ''); } catch (e) { /* that name is lost */ } }
+    for (var i = 0; i < Math.min(ed.authors.length, 12); i++) { if (!OL_AUTHOR_KEY.test(ed.authors[i].key)) continue; try { var p = await getJson('https://openlibrary.org' + ed.authors[i].key + '.json'); names.push(p.name || p.personal_name || ''); } catch (e) { /* that name is lost */ } }
     ol = A.fromOpenLibraryEdition(ed, isbn, { authorNames: names });
   }
   if (ol && !ol.author && !ol.editor) { // names from the work record as a last resort
@@ -176,7 +177,11 @@ function readDocument(file, mode) { // the reference list of a .docx or .pdf, sp
   return splitRefs(sec.refs.join('\n'), mode || (sec.layout === 'lines' ? 'lines' : 'auto'));
 }
 async function run(argv, io) {
-  io = io || { out: function (s) { process.stdout.write(s + '\n'); }, write: function (s) { process.stdout.write(s); }, err: function (s) { process.stderr.write(s + '\n'); }, stdin: readStdin, tty: stdinIsTty };
+  var io0 = io || { out: function (s) { process.stdout.write(s + '\n'); }, write: function (s) { process.stdout.write(s); }, err: function (s) { process.stderr.write(s + '\n'); }, stdin: readStdin, tty: stdinIsTty };
+  // Nothing a record, a service's error or the input itself carries may drive the terminal: escape sequences can retitle the window,
+  // overwrite the lines above (a retraction warning) or write the clipboard. Tab and line breaks are the only control characters printed.
+  var tame = function (s) { return String(s).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]/g, ''); };
+  io = { out: function (s) { io0.out(tame(s)); }, write: function (s) { io0.write(tame(s)); }, err: function (s) { io0.err(tame(s)); }, stdin: io0.stdin, tty: io0.tty };
   var o = parseArgs(argv);
   if (o.error) { io.err(o.error + '. See autodoi --help.'); return 2; }
   if (o.help) { io.out(usage()); return 0; }

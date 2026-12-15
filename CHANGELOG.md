@@ -2,6 +2,19 @@
 
 Versions follow [semver](https://semver.org/). The version shown in the page footer and in bug reports is `APP_VERSION` in `index.html`; `package.json` and this file carry the same number, and the tests fail if they drift.
 
+## 1.18.12 - 2026-12-14
+
+### Fixed
+
+- Escape and other control characters in a record, a pasted reference or an error no longer reach an export or the terminal, where the command line would have let them retitle the window or overwrite the lines above.
+- An Open Library record can no longer point an author lookup, or the record's link, at another host: only an author key is asked for.
+- A pasted line reading `__proto__` is remembered like any other line; its match was written onto every object in the page until it was reloaded.
+- The page sends no referrer, so its address, which holds the identifier in a shared link, is not passed on to the services or to a link you click.
+- A PDF, Word, RIS or BibTeX file built to stall the reader no longer freezes the page: a font table or object offset that never ends, packing that unpacks without limit, a list numbered from a hundred billion, an author of forty initials, entries that inherit from each other, markup left open thousands of times.
+- In Google Sheets, a result that begins with `=`, `+`, `-` or `@` gets a leading apostrophe, so it cannot run as a formula when the sheet is saved as CSV and opened elsewhere.
+- A record's link is a web address or nothing: `javascript:` or `file:` in a file's URL field is dropped, so it reaches no reference or export.
+- Only the page's own address can become its offline copy, not a page in a folder under it.
+
 ## 1.18.11 - 2026-11-04
 
 ### Fixed

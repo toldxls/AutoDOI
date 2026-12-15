@@ -2,7 +2,8 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-DE2M5JbE5qH+/GP7jrW1BjlIgXJUdz4iqo8saWCnyBA=' 'sha256-+xHiXgKjyNMYq2Du+9gH7Y0CygQ4aIogKmMDWCnR9r8=' 'sha256-mm/QOTZ0CzrcqTIJZZmT+vhhYsS6vNuD6mxa0Irrs3o=' 'sha256-xnc2FxOS56E/Li0D1ClmlQb7eI5arlHT/m/wcpQ2MPU=' 'sha256-WxbMbUey2R+ZCDR/KoCAd9qF40L8jDkufSPy6TKWm3g=' 'sha256-CdXDVy+l0B7yhgBF0thqN0Kt5Goe+ewTRomTtQuQelQ=' https://cdn.jsdelivr.net/npm/citeproc@2.4.63/citeproc_commonjs.js; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' https://api.crossref.org https://doi.org https://api.openalex.org https://api.unpaywall.org https://www.ebi.ac.uk https://openlibrary.org https://eutils.ncbi.nlm.nih.gov https://raw.githubusercontent.com https://data.crosscite.org https://data.medra.org https://japanlinkcenter.org https://ra.publications.europa.eu; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-LJGW9fSPJO/nbOdLevYz99mbJPLH/UWuo3tOIFhlu1g=' 'sha256-1GLpDTSny+XXajEQP9cL0XIqDHTFLdGK0X0hQaJ7THw=' 'sha256-1eaJ4xawiGKiSnx/lk1GMUmhIFrSxFyiHn1mm3aIJRo=' 'sha256-f5zMUwj5vgM9Ycnr1ruGoN+xHWXDtmDlgb5my/QGtkw=' 'sha256-xc8LWf0oLRUOO/DUqec6KCE4z5Wzy2edMNx3A8uMj4I=' 'sha256-gDHR1PI61GwJKZNFGjPxuXnY01RffEDCB1cnqHvi5As=' https://cdn.jsdelivr.net/npm/citeproc@2.4.63/citeproc_commonjs.js; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' https://api.crossref.org https://doi.org https://api.openalex.org https://api.unpaywall.org https://www.ebi.ac.uk https://openlibrary.org https://eutils.ncbi.nlm.nih.gov https://raw.githubusercontent.com https://data.crosscite.org https://data.medra.org https://japanlinkcenter.org https://ra.publications.europa.eu; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#1E5EB8">
 <link rel="manifest" href="manifest.webmanifest">
@@ -683,7 +684,7 @@
       issued: { 'date-parts': [year ? [Number(year)] : []] },
       ISBN: [isbn || (doc.isbn || [])[0] || ''],
       'number-of-pages': doc.number_of_pages_median ? String(doc.number_of_pages_median) : '',
-      URL: doc.key ? 'https://openlibrary.org' + doc.key : '',
+      URL: /^\/[\w\/.-]+$/.test(doc.key || '') ? 'https://openlibrary.org' + doc.key : '', // a key that is not a path (".example.net/x") would name another host
       source: 'openlibrary'
     };
   }
@@ -759,6 +760,7 @@
       if (e.charAt(0) !== '#') return Object.prototype.hasOwnProperty.call(ENTITIES, e) ? ENTITIES[e] : all;
       var n = /^#[xX]/.test(e) ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
       if (!(n > 0) || n > 0x10FFFF || (n >= 0xD800 && n <= 0xDFFF) || (n >= 0xE000 && n <= 0xF8FF) || n >= 0xF0000) return '';
+      if ((n < 32 && n !== 9 && n !== 10 && n !== 13) || (n >= 0x7F && n <= 0x9F)) return ''; // "&#27;" is an escape character, not text
       if (n > 0xFFFF) { n -= 0x10000; return String.fromCharCode(0xD800 + (n >> 10), 0xDC00 + (n & 0x3FF)); }
       return String.fromCharCode(n);
     });
@@ -766,6 +768,9 @@
   // A real tag: "<sub>", "</mml:math>", "<br/>", "<a href=…>", or an HTML comment; "CD4 <200 cells/µL and viral load >1000" is text
   // (the comment opener is spelled with an escape so this file can be inlined into index.html)
   var TAG_RE = /<\/?[A-Za-z][\w:.-]*(?:\s[^<>]*)?\/?>|<\x21--[\s\S]*?--\x3e/g;
+  // Control characters (escape, bell, backspace, the C1 block) are never part of a reference: a record or a pasted line carrying them
+  // would otherwise reach a terminal through the command line, or a file through an export. Tab, line feed and return are spacing.
+  var CONTROL_RE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]/g;
   // Tags removed, entities decoded, whitespace collapsed; private-use formatting markers removed unless keepMarks
   function cleanText(s, keepMarks) {
     if (s === undefined || s === null || (typeof s === 'object' && !Array.isArray(s))) return ''; // "[object Object]" is not text
@@ -773,6 +778,7 @@
     if (t.indexOf('lt;') !== -1) { t = t.replace(ENCODED_TAG, '<$1>'); ENCODED_TAG.lastIndex = 0; } // "&lt;i&gt;" is markup, not text
     t = decodeEntities(t.replace(TAG_RE, ''))
       .replace(/[\u200B\u200E\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g, '')  // zero-width space, bidi controls (ZWJ/ZWNJ are spelling)
+      .replace(CONTROL_RE, '')
       .replace(/[\uE007-\uF8FF]|[\uDB80-\uDBFF][\uDC00-\uDFFF]/g, ''); // publisher private-use glyphs (Elsevier U+E5F8) have no meaning here
     if (!keepMarks) t = t.replace(PUA_RE, '');
     return t.replace(/\s+/g, ' ').replace(/ ([,;:.!?])(?= |$)/g, '$1').trim(); // "Endodontics , Third Edition": a stray space before punctuation is a typing slip, not text
@@ -1572,7 +1578,7 @@
     var r = {
       type: type,
       doi: doi,
-      url: m.URL || (doi ? 'https://doi.org/' + doi : ''),
+      url: webUrl(m.URL) || (doi ? 'https://doi.org/' + doi : ''),
       title: trimPunct(stripMarks(tm)),
       titleMarked: tm,
       subtitle: stripMarks(markup(subSrc)),
@@ -1770,6 +1776,9 @@
       try { return encodeURIComponent(c); } catch (e) { return c; } // a lone surrogate cannot be encoded
     });
   }
+  // A record's link is a web address or nothing: "javascript:…" or "file:…" in a file's UR/url field is not one, and the link is
+  // printed in references and written into exports that other programs open. An address without a scheme ("www.example.org", "example.org:8080/x") is kept, as are the identifier forms doi:, hdl:, urn: and info:.
+  function webUrl(u) { u = String(u === undefined || u === null ? '' : u).replace(CONTROL_RE, '').trim(); var probe = u.replace(/\s+/g, ''); return /^[a-z][a-z0-9+\-]*:/i.test(probe) && !/^(?:(?:https?|ftps?):\/\/|(?:doi|hdl|urn|info):)/i.test(probe) ? '' : u; } // a browser reads "java<tab>script:" as one word
   function doiLink(r) { return r.doi ? doiUrl(r.doi) : r.url; }
   function endsPunct(s) { return /[.?!][\uE000-\uE005]*[\u201D\u2019"']?$/.test(s); } // a closing quote after the mark still ends the sentence: “Dr. House.”
   function dot(s) { return s ? (endsPunct(s) ? s : s + '.') : ''; }
@@ -2601,7 +2610,7 @@
     for (var i = 0; i < all.length; i++) {
       if (all[i].id === styleId) {
         var out = all[i].fn(r, o.n);
-        return (all[i].rich ? stripTags(out) : out).replace(ANY_PUA, '');
+        return (all[i].rich ? stripTags(out) : out).replace(ANY_PUA, '').replace(CONTROL_RE, '');
       }
     }
     throw new Error('Unknown style: ' + styleId);
@@ -2614,7 +2623,7 @@
     record = record || {};
     var o = opts && typeof opts === 'object' ? opts : { n: opts };
     var r = withYearSuffix(withDisplayTitle(harden(record.authors ? record : normalize(record))), styleId, o);
-    for (var i = 0; i < STYLES.length; i++) if (STYLES[i].id === styleId) return STYLES[i].fn(r, o.n).replace(HTML_ALLOWED, '&lt;').replace(ANY_PUA, '');
+    for (var i = 0; i < STYLES.length; i++) if (STYLES[i].id === styleId) return STYLES[i].fn(r, o.n).replace(HTML_ALLOWED, '&lt;').replace(ANY_PUA, '').replace(CONTROL_RE, '');
     throw new Error('Unknown text style: ' + styleId);
   }
 
@@ -3085,7 +3094,8 @@
   function splitAtDois(chunk) { // two DOIs in one chunk means two references were glued together
     var m, cuts = [], re = new RegExp(DOI_ANY.source, 'g'), last = '', lastEnd = 0;
     while ((m = re.exec(chunk))) { // "doi:10.x/y. Available from: https://…/10.x/y": the same DOI again a few words on is a link to it, not a second reference
-      var d = m[0].toLowerCase().replace(/[.,;:)\]]+$/, ''), gap = chunk.slice(lastEnd, m.index);
+      var d = m[0].toLowerCase(), dEnd = d.length; while (dEnd > 0 && '.,;:)]'.indexOf(d.charAt(dEnd - 1)) !== -1) dEnd--; // trailing punctuation, counted back from the end (the pattern /[.,;:)\]]+$/ retries from every dot of a long run)
+      d = d.slice(0, dEnd); var gap = chunk.slice(lastEnd, m.index);
       if (!(d === last && gap.length < 120 && !/\b(?:1[5-9]|20)\d{2}\b/.test(gap))) cuts.push(re.lastIndex);
       last = d; lastEnd = re.lastIndex;
     }
@@ -3252,8 +3262,9 @@
       });
     }
     var single = parts.length === 1;
+    var allTitles = null, everyTitle = function () { if (allTitles === null) allTitles = parts.every(function (p) { return looksLikeTitle(p); }); return allTitles; }; // asked once, not once for every short line
     return fillDashes(parts.map(function (l) { if (ID_LINE.test(l) || /^(https?:\/\/|doi:|10\.\d{4,9}\/)/i.test(l)) return l.trim(); return l.replace(/^\s*(\[\d{1,4}\]|\d{1,4}[.)]|[\u2022\-\u2013\u2014*\u00B7])\s*/, '').trim(); })
-      .filter(function (l) { return single ? (l.length > 8 || ID_LINE.test(l) || BARE_NUMBER.test(l) || looksLikeTitle(l)) : !isFurniture(l) && !BARE_NUMBER.test(l) && (l.length > 8 || ID_LINE.test(l) || (looksLikeTitle(l) && parts.every(function (p) { return looksLikeTitle(p); }))); }) // "oldsite" alone, or a list of mineral names, is a search, not debris; a heading or a page number is
+      .filter(function (l) { return single ? (l.length > 8 || ID_LINE.test(l) || BARE_NUMBER.test(l) || looksLikeTitle(l)) : !isFurniture(l) && !BARE_NUMBER.test(l) && (l.length > 8 || ID_LINE.test(l) || (looksLikeTitle(l) && everyTitle())); }) // "oldsite" alone, or a list of mineral names, is a search, not debris; a heading or a page number is
       .reduce(function (acc, l) { return acc.concat(splitAtDois(l).reduce(function (a2, x) { return a2.concat(splitGlued(x)); }, [])); }, [])); // a line can still hold two references run together
   }
   function splitReferences(text, mode) {
@@ -3462,7 +3473,7 @@
     var b = bytesOf(buf), dv = new DataView(b.buffer, b.byteOffset, b.byteLength), n = b.length, eocd = -1;
     for (var i = n - 22; i >= Math.max(0, n - 65558); i--) if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
     if (eocd < 0) throw new Error('not a zip file');
-    var count = dv.getUint16(eocd + 10, true), cd = dv.getUint32(eocd + 16, true), out = {}, unpacked = 0;
+    var count = dv.getUint16(eocd + 10, true), cd = dv.getUint32(eocd + 16, true), out = Object.create(null), unpacked = 0, real = 0; // out is keyed by the file's own part names
     if (count > DOCX_MAX_ENTRIES) throw new Error('the file holds more than ' + DOCX_MAX_ENTRIES.toLocaleString('en-US') + ' parts, which no manuscript does');
     if (cd + 22 > n) throw new Error('damaged or unsupported Word file');
     for (var k = 0, pos = cd; k < count; k++) {
@@ -3475,8 +3486,11 @@
       if (off + 30 > n) throw new Error('damaged or unsupported Word file');
       var start = off + 30 + dv.getUint16(off + 26, true) + dv.getUint16(off + 28, true);
       var data = b.subarray(start, Math.min(n, start + csize));
-      if (method === 8) { try { data = inflate(data, { zlib: false, strict: true }); } catch (e) { throw new Error(name + ' is damaged, or this is not a Word document'); } }
+      // what really comes out is counted too: entries that declare no size, or all point at one packed stream, add up all the same
+      var tooBig = 'the file would unpack to more than ' + Math.round(MAX_UNPACKED / 1048576) + ' MB, which no manuscript does';
+      if (method === 8) { try { data = inflate(data, { zlib: false, strict: true, max: MAX_UNPACKED - real }); } catch (e) { throw new Error(/unpacks to more/.test(e.message) ? tooBig : 'a part of the file is damaged, or this is not a Word document'); } }
       else if (method !== 0) throw new Error('unsupported zip compression ' + method);
+      real += data.length; if (real > MAX_UNPACKED) throw new Error(tooBig);
       out[name] = data; pos += 46 + nlen + xlen + clen;
     }
     return out;
@@ -3504,13 +3518,22 @@
       return c >= 65 && c <= 90 ? SYMBOL_UP.charAt(c - 65) : c >= 97 && c <= 122 ? SYMBOL_LOW.charAt(c - 97) : SYMBOL[c] || String.fromCharCode(c);
     });
   }
+  // "<x …</x>" tried at an opener that nothing closes runs to the end of the text and fails, so a text with thousands of such openers
+  // is read that many times over. A well-formed file has none; past a few, the file is refused as damaged.
+  function unclosed(text, openRe, closer) {
+    var last = text.lastIndexOf(closer), n = 0; openRe.lastIndex = last < 0 ? 0 : last;
+    while (openRe.exec(text)) if (++n > 64) throw new Error('the Word document is damaged: its markup is left open in too many places');
+  }
+  function codePoint(cp) { return cp > 0 && cp <= 0x10FFFF ? String.fromCodePoint(cp) : ''; } // "&#1114112;" is no character, and String.fromCodePoint throws on it
   function docxParagraphs(xml) { // [{text, style, table}] in document order; tabs and breaks become spaces; sub/superscript runs become Unicode
+    unclosed(xml, /<w:p[\s>]/g, '</w:p>');
     var out = [], re = /<w:p[\s>][\s\S]*?<\/w:p>/g, m, tables = [], tr = /<(\/?)w:tbl[\s>]/g, t0, depth = 0, tm;
     while ((tm = tr.exec(xml))) { if (!tm[1]) { if (!depth++) t0 = tm.index; } else if (depth && !--depth) tables.push([t0, tm.index]); } // where the tables are: a cell's paragraph is no reference
     var inTable = function (at) { for (var i = 0; i < tables.length; i++) if (at > tables[i][0] && at < tables[i][1]) return true; return false; };
-    var unesc = function (t) { return t.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&#(\d+);/g, function (x, d) { return String.fromCodePoint(Number(d)); }).replace(/&#x([0-9a-f]+);/gi, function (x, h) { return String.fromCodePoint(parseInt(h, 16)); }).replace(/&amp;/g, '&'); };
+    var unesc = function (t) { return t.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&#(\d+);/g, function (x, d) { return codePoint(Number(d)); }).replace(/&#x([0-9a-f]+);/gi, function (x, h) { return codePoint(parseInt(h, 16)); }).replace(/&amp;/g, '&'); };
     while ((m = re.exec(xml))) {
       var para = m[0], style = (para.match(/<w:pStyle w:val="([^"]+)"/) || [])[1] || '', text = '';
+      unclosed(para, /<w:r[\s>]/g, '</w:r>'); unclosed(para, /<w:t[\s>]/g, '</w:t>');
       var runRe = /<w:r[\s>][\s\S]*?<\/w:r>|<w:tab\/>|<w:br\/>|<w:cr\/>/g, r;
       while ((r = runRe.exec(para))) {
         if (r[0] === '<w:tab/>' || r[0] === '<w:br/>' || r[0] === '<w:cr/>') { text += ' '; continue; }
@@ -3551,6 +3574,7 @@
     });
   }
   function xmlTree(src) {
+    unclosed(src, /<\?/g, '?>'); unclosed(src, /<!\-\-/g, '--\x3e'); unclosed(src, /<!\[CDATA\[/g, ']]>'); unclosed(src, /<!/g, '>');
     var root = { n: '', a: Object.create(null), c: [] }, stack = [root], m, am;
     var re = /<(\/?)([A-Za-z_][\w:.\-]*)((?:\s+[\w:.\-]+\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*(\/?)>|<\?[\s\S]*?\?>|<!\[CDATA\[([\s\S]*?)\]\]>|<!\-\-[\s\S]*?\-\->|<![^>]*>|([^<]+)/g;
     var attrRe = /([\w:.\-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
@@ -3589,7 +3613,7 @@
    * section (sec), whose page size and margins are in sections; page is the last's.  Headers, footers, text boxes and
    * columns are not laid out.  Sizes are in points. */
   var LAYOUT_PART = /^word\/(?:document|styles|numbering|footnotes|endnotes)\.xml$|^word\/_rels\/document\.xml\.rels$|^word\/theme\/theme1\.xml$|^word\/media\/[^\/]+\.(?:png|jpe?g|gif|bmp|svg)$/i;
-  var MIME = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', bmp: 'image/bmp', svg: 'image/svg+xml' };
+  var MIME = Object.create(null); MIME.png = 'image/png'; MIME.jpg = MIME.jpeg = 'image/jpeg'; MIME.gif = 'image/gif'; MIME.bmp = 'image/bmp'; MIME.svg = 'image/svg+xml';
   var HIGHLIGHT = { yellow: '#FFFF00', green: '#00FF00', cyan: '#00FFFF', magenta: '#FF00FF', blue: '#0000FF', red: '#FF0000', darkBlue: '#000080', darkCyan: '#008080', darkGreen: '#008000', darkMagenta: '#800080', darkRed: '#800000', darkYellow: '#808000', darkGray: '#808080', lightGray: '#C0C0C0', black: '#000000', white: '#FFFFFF' };
   function tw(v) { var n = parseFloat(v); return isFinite(n) ? n / 20 : undefined; } // twentieths of a point
   function own(o) { var r = {}; for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) r[k] = o[k]; return r; }
@@ -3720,6 +3744,7 @@
   }
   function roman(n) { var v = [1000, 900, 500, 400, 100, 90, 50, 40, 10, 9, 5, 4, 1], s = ['M', 'CM', 'D', 'CD', 'C', 'XC', 'L', 'XL', 'X', 'IX', 'V', 'IV', 'I'], out = ''; for (var i = 0; i < v.length; i++) while (n >= v[i]) { out += s[i]; n -= v[i]; } return out; }
   function numText(fmt, n) {
+    if (!(n >= 1 && n <= 32767)) return String(n); // Word's own ceiling; a start of 100000000000 would be a letter run or a roman numeral that long
     if (fmt === 'lowerLetter' || fmt === 'upperLetter') { var l = new Array(Math.floor((n - 1) / 26) + 2).join(String.fromCharCode(97 + (n - 1) % 26)); return fmt === 'upperLetter' ? l.toUpperCase() : l; } // a..z, aa..zz, as Word counts
     if (fmt === 'lowerRoman') return roman(n).toLowerCase();
     if (fmt === 'upperRoman') return roman(n);
@@ -3765,7 +3790,7 @@
     }
     function picture(path, w, h, r) {
       var target = path && rels[path], file = target ? (target.charAt(0) === '/' ? target.slice(1) : 'word/' + target.replace(/^\.\//, '')) : '';
-      if (file && parts[file] && !media[file]) media[file] = { mime: MIME[file.split('.').pop().toLowerCase()], bytes: parts[file] };
+      if (file && parts[file] && !media[file]) media[file] = { mime: MIME[file.split('.').pop().toLowerCase()], bytes: parts[file] }; // MIME has no prototype: a part named "x.constructor" has no type
       return { img: file && parts[file] ? file : '', w: w || 0, h: h || 0, r: r };
     }
     function paragraph(pNode, out, ctx) {
@@ -4118,7 +4143,7 @@
    * object streams (PDF 1.5) are unpacked after the scan. */
   var WS = [], DELIM = [];
   (function () { var i; for (i = 0; i < 256; i++) { WS[i] = false; DELIM[i] = false; } [0, 9, 10, 12, 13, 32].forEach(function (c) { WS[c] = true; }); '()<>[]{}/%'.split('').forEach(function (c) { DELIM[c.charCodeAt(0)] = true; }); })();
-  function Lexer(b, p) { this.b = b; this.p = p || 0; this.depth = 0; }
+  function Lexer(b, p) { this.b = b; this.p = p > 0 ? Math.floor(p) : 0; this.depth = 0; } // a negative start would count up to the first byte
   Lexer.prototype.skip = function () {
     var b = this.b, n = b.length, p = this.p;
     for (;;) {
@@ -4353,7 +4378,12 @@
     if (!data || typeof n !== 'number' || typeof first !== 'number') return;
     var lx = new Lexer(data, 0), pairs = [];
     for (var i = 0; i < n && i < 1e6; i++) { var a = lx.value(false), c = lx.value(false); if (typeof a !== 'number' || typeof c !== 'number') break; pairs.push([a, c]); }
-    for (i = 0; i < pairs.length; i++) { try { this.put(pairs[i][0], new Lexer(data, first + pairs[i][1]).value(true), off + 0.5); } catch (e) { /* skip it */ } }
+    for (var read = 0, i = 0; i < pairs.length && read <= data.length * 4 + 1e6; i++) { // each object is read once: thousands of entries that all name one long array would read it that many times
+      var at = first + pairs[i][1]; if (!(at >= 0 && at < data.length)) continue; // an offset outside the stream names no object
+      var ol = new Lexer(data, at);
+      try { this.put(pairs[i][0], ol.value(true), off + 0.5); } catch (e) { /* skip it */ }
+      read += ol.p - at;
+    }
   };
   Pdf.prototype.get = function (v) { for (var k = 0; v && typeof v === 'object' && v.ref !== undefined && k < 32; k++) { var o = this.objs[v.ref]; v = o ? o.v : null; } return v; };
   Pdf.prototype.dict = function (v) { v = this.get(v); return v && v.stream ? v.dict : v && typeof v === 'object' && !Array.isArray(v) && v.ref === undefined && v.s === undefined ? v : null; };
@@ -4369,10 +4399,10 @@
         try { data = inflate(data, { max: Math.max(0, Math.min(MAX_UNPACKED, this.budget)) }); } catch (e) { throw new Error('a stream in the file unpacks to more than ' + Math.round(MAX_UNPACKED / 1048576) + ' MB, which no manuscript does'); }
         this.budget -= data.length;
       }
-      else if (name === '/ASCIIHexDecode' || name === '/AHx') data = asciiHex(data);
-      else if (name === '/ASCII85Decode' || name === '/A85') data = ascii85(data);
+      else if (name === '/ASCIIHexDecode' || name === '/AHx') { data = asciiHex(data); this.budget -= data.length; }
+      else if (name === '/ASCII85Decode' || name === '/A85') { data = ascii85(data); this.budget -= data.length; }
       else if (name === '/LZWDecode' || name === '/LZW') { data = lzw(data, this.get(Array.isArray(stm.dict.DecodeParms) ? stm.dict.DecodeParms[i] : stm.dict.DecodeParms)); this.budget -= data.length; }
-      else if (name === '/RunLengthDecode' || name === '/RL') data = runLength(data);
+      else if (name === '/RunLengthDecode' || name === '/RL') { data = runLength(data, Math.max(0, Math.min(MAX_UNPACKED, this.budget))); this.budget -= data.length; } // stacked, each pass multiplies by 64
       else if (name === '/Crypt') { /* decrypted above */ }
       else data = null; // images (DCT, JPX, CCITT, JBIG2) and anything else: never text
       if (this.budget < 0) throw new Error('the file would unpack to more than ' + Math.round(MAX_UNPACKED * 4 / 1048576) + ' MB of text and drawings, which no manuscript does');
@@ -4417,7 +4447,7 @@
     }
     return new Uint8Array(out);
   }
-  function runLength(d) { var out = []; for (var i = 0; i < d.length;) { var n = d[i++]; if (n === 128) break; if (n < 128) { for (var k = 0; k <= n && i < d.length; k++) out.push(d[i++]); } else { for (k = 0; k < 257 - n; k++) out.push(d[i]); i++; } } return new Uint8Array(out); }
+  function runLength(d, max) { var out = []; for (var i = 0; i < d.length;) { var n = d[i++]; if (n === 128) break; if (n < 128) { for (var k = 0; k <= n && i < d.length; k++) out.push(d[i++]); } else { for (k = 0; k < 257 - n; k++) out.push(d[i]); i++; } if (out.length > max) throw new Error('unpacks to more than ' + Math.round(max / 1048576) + ' MB'); } return new Uint8Array(out); }
   function pngPredictor(d, cols, colors, bpc) { // rows prefixed by a filter byte, as in an xref or object stream
     var bpp = Math.max(1, Math.ceil(colors * bpc / 8)), row = Math.ceil(cols * colors * bpc / 8), out = new Uint8Array(Math.floor(d.length / (row + 1)) * row), prev = new Uint8Array(row);
     for (var r = 0, o = 0; (r + 1) * (row + 1) <= d.length; r++) {
@@ -4476,7 +4506,7 @@
   function codeOf(s) { var c = 0; for (var i = 0; i < s.length; i++) c = c * 256 + s.charCodeAt(i); return c; }
   Pdf.prototype.cmap = function (stm, font) { // a ToUnicode map fills font.uni; an embedded CMap's code space fills font.cs, when the target has those
     var data = this.data(this.get(stm)); if (!data) return;
-    var lx = new Lexer(data, 0), args = [], v, k;
+    var lx = new Lexer(data, 0), args = [], v, k, mapped = 0;
     for (var guard = 0; guard < 2e6; guard++) {
       try { v = lx.value(false); } catch (e) { break; }
       if (v === undefined) break;
@@ -4490,8 +4520,10 @@
         for (k = 0; k + 2 < args.length; k += 3) {
           if (!args[k] || args[k].s === undefined || !args[k + 1] || args[k + 1].s === undefined) continue;
           var lo = codeOf(args[k].s), hi = codeOf(args[k + 1].s), dst = args[k + 2];
-          if (hi < lo || hi - lo > 65535) continue;
-          for (var c = lo; c <= hi; c++) {
+          var span = hi - lo;
+          if (!(span >= 0 && span <= 65535) || args[k].s.length > 4 || (mapped += span + 1) > 1e6) continue; // a font has 65,536 codes at most; a million mapped is many fonts' worth
+          for (var o2 = 0; o2 <= span; o2++) { // counted by offset: "c++" on a code past 2^53 never moves
+            var c = lo + o2;
             if (Array.isArray(dst)) { var d = dst[c - lo]; font.uni[c] = d && d.s !== undefined ? utf16(d.s) : ''; }
             else if (dst && dst.s !== undefined) { var u = utf16(dst.s); font.uni[c] = u ? u.slice(0, -1) + String.fromCharCode(u.charCodeAt(u.length - 1) + c - lo) : ''; } // the last character counts up
           }
@@ -4516,10 +4548,14 @@
       font.cs = cs.cs && cs.cs.length ? cs.cs : [{ len: 2, lo: '\x00\x00', hi: '\xFF\xFF' }]; // Identity-H and the other predefined CMaps
       var desc = this.dict((this.get(fd.DescendantFonts) || [])[0]) || Object.create(null), W = this.get(desc.W) || [];
       font.dw = typeof desc.DW === 'number' ? desc.DW : 1000;
-      for (var i = 0; i < W.length;) {
+      for (var i = 0, widths = 0; i < W.length;) {
         var first = this.get(W[i]), nx = this.get(W[i + 1]);
         if (Array.isArray(nx)) { for (var j = 0; j < nx.length; j++) font.w[first + j] = this.get(nx[j]); i += 2; }
-        else { var wv = this.get(W[i + 2]); for (var c2 = first; c2 <= nx && c2 - first < 65536; c2++) font.w[c2] = wv; i += 3; }
+        else { // counted by offset ("c++" on a code past 2^53 never moves), for real codes only, and a million widths at most
+          var wv = this.get(W[i + 2]), wn = typeof first === 'number' && typeof nx === 'number' && first >= 0 && first <= 0xFFFF ? Math.min(nx - first, 65535) : -1;
+          if (wn >= 0 && (widths += wn + 1) <= 1e6) for (var q = 0; q <= wn; q++) font.w[first + q] = wv;
+          i += 3;
+        }
       }
     } else {
       var e = this.get(fd.Encoding), table, desc2 = this.dict(fd.FontDescriptor) || Object.create(null);
@@ -4602,6 +4638,7 @@
       tm = [tm[0], tm[1], tm[2], tm[3], tm[4] + tx * tm[0], tm[5] + tx * tm[1]];
     };
     for (var guard = 0; guard < 5e7; guard++) {
+      if ((this.ops = (this.ops || 0) + 1) > 2e8) break; // the whole file's share: twelve levels of forms each drawing the next several times is no manuscript
       var v;
       try { v = lx.value(false); } catch (e) { break; }
       if (v === undefined) break;
@@ -6392,6 +6429,7 @@
   // "SIO2" -> "SiO2", "40AR" -> "40Ar", "0.5H2O" -> "0.5H2O", "MNV2O6" -> "MnV2O6"; null if no parse.
   // Fewest symbols wins; a rare two-letter reading costs extra, so "CO2" is C + O2.
   function parseFormula(p) {
+    if (p.length > 80) return null; // no formula is this long, and each position below keeps a list of everything after it
     var m = /^([\d.]*)([A-Z0-9.]*)$/.exec(p);
     if (!m || !m[2] || !/^[A-Z]/.test(m[2])) return null;
     var s = m[2], n = s.length, best = [];
@@ -6636,7 +6674,8 @@
       else if (c === '>') { if (open < 0) { cut = i; break; } open = -1; }
     }
     if (cut === d.length && open >= 0) cut = open; // unclosed '<'
-    return d.slice(0, cut).replace(/[.,;:]+$/, '');
+    while (cut > 0 && '.,;:'.indexOf(d.charAt(cut - 1)) !== -1) cut--; // trailing punctuation, counted back from the end (the pattern /[.,;:]+$/ retries from every dot of a long run)
+    return d.slice(0, cut);
   }
 
   function monthNum(s) {
@@ -6692,7 +6731,7 @@
     if (/,\s*$/.test(s)) return { name: trim(s.replace(/,\s*$/, '')) };
     var parts = s.split(',').map(trim);
     // "Press, William H." and "Service, Robert" are people: one capitalised word, then initials or a given name; "Geological Survey, Ohio" is not
-    var personShaped = parts.length > 1 && /^[A-Z][^\s]*$/.test(parts[0]) && /^(?:[A-Z][a-z]+|[A-Z]\.?)(?:[\s.\-]*[A-Z]\.?)*$/.test(parts[1]);
+    var personShaped = parts.length > 1 && /^[A-Z][^\s]*$/.test(parts[0]) && /^(?:[A-Z][a-z]+(?:(?:[\s.\-]*[A-Z])+\.?)?|[A-Z](?:[\s.\-]*[A-Z])*\.?)$/.test(parts[1]); // one way to read each initial: "A.A.A. … !" took the older form, where a dot could close one initial or open the next, exponential time
     var vancouver = parts.length === 1 && /^[A-Z][a-z]+(?:\s[A-Z][a-z]+)?\s[A-Z]{1,3}$/.test(s);  // "Bank JA", "Press WH": a family name + initials
     if (ORG_WORDS.test(s) && !vancouver && (parts.length === 1 || (ORG_WORDS.test(parts[0]) && !personShaped))) return { name: s }; // "History, C.M. of N." never
     if (parts.length === 1) {
@@ -6719,7 +6758,10 @@
         var compact = part.replace(/[\s\-‐‑–]/g, '');
         if (/^(97[89]\d{9}[\dXx]|\d{9}[\dXx])$/.test(compact) && !/^\d{4}-\d{3}[\dXx]$/.test(part)) { addIsbn(part.replace(/\s+/g, '-')); return; }
         part.split(/\s+/).forEach(function (tok) {
-          tok = tok.replace(/^[^\dXx]+|[^\dXx]+$/g, '');
+          var t0 = 0, t1 = tok.length; // what is not a digit or X comes off both ends, counted in (the pattern retried from every character of a long word)
+          while (t0 < t1 && !/[\dXx]/.test(tok.charAt(t0))) t0++;
+          while (t1 > t0 && !/[\dXx]/.test(tok.charAt(t1 - 1))) t1--;
+          tok = tok.slice(t0, t1);
           if (/^\d{4}-\d{3}[\dXx]$/.test(tok) || /^\d{7}[\dXx]$/.test(tok)) addIssn(tok);
           else if (/^(97[89]\d{9}[\dXx]|\d{9}[\dXx])$/.test(tok.replace(/-/g, ''))) addIsbn(tok);
         });
@@ -6757,7 +6799,7 @@
     if (f.institution) m.institution = [{ name: f.institution }];
     if (f.protectWords && f.protectWords.length) m['protect-words'] = f.protectWords;
     if (f.event) m.event = { name: f.event };
-    if (!trim(String(f.title || '').replace(/<[^>]*>/g, ''))) m.untitled = true;
+    if (!trim(noTags(String(f.title || '')))) m.untitled = true;
     return m;
   }
 
@@ -6809,7 +6851,7 @@
       else { cont(line); lastGood = j; }
     }
     var out = {};
-    for (var t in tags) if (has(tags, t)) out[t] = tags[t].map(function (parts) { var v = parts.join('\n'); return trim(/<[a-z]/i.test(v) ? v : v.replace(/\s*\n\s*/g, ' ')); }); // a line break next to <sup> matters ("125\nI"); otherwise pieces join with a space
+    for (var t in tags) if (has(tags, t)) out[t] = tags[t].map(function (parts) { var v = parts.join('\n'); return trim(/<[a-z]/i.test(v) ? v : v.replace(/\s+/g, function (w) { return w.indexOf('\n') === -1 ? w : ' '; })); }); // a line break next to <sup> matters ("125\nI"); otherwise pieces join with a space
     var onlyStart = nKnown <= 1 && lastGood === i;
     return { tags: out, nKnown: nKnown, end: lastGood, emptyBeforeStart: onlyStart && ownStart };
   }
@@ -6841,7 +6883,7 @@
     f.volume = g('VL'); f.issue = g('IS');
     var m1 = g('M1');
     if (!f.issue && f.type === 'journal-article' && m1.length <= 6 && /^[A-Za-z]?\d+[A-Za-z]?([-–\/]\d+)?$/.test(m1)) f.issue = m1;
-    var sp = g('SP').replace(/\s*[-–—]+\s*/g, '-'), ep = g('EP');
+    var sp = tightDash(g('SP')), ep = g('EP');
     if (/^(BOOK|EBOOK|EDBOOK|THES|RPRT)$/.test(ty) && /^\d+(\s*pp?\.?)?$/.test(sp) && !ep) { f.numPages = sp.replace(/\D/g, ''); sp = ''; } // "SP - 237" on a book = 237 pages
     f.pages = sp && ep && ep !== sp && !/\d-\S/.test(sp) ? sp + '-' + ep : (sp || ep);
     var py = parseDate(g('PY')), da = parseDate(g('DA'));
@@ -6876,13 +6918,13 @@
   function enwRecord(tags) {
     var g = function (t) { return tags[t] ? tags[t][0] : ''; }, all = function (t) { return tags[t] || []; };
     var f = blank('enw', tags);
-    f.type = ENW_TYPES[g('0').toLowerCase()] || 'other';
+    f.type = (has(ENW_TYPES, g('0').toLowerCase()) && ENW_TYPES[g('0').toLowerCase()]) || 'other';
     f.authors = all('A').map(nameFromTagged); f.authorOthers = all('A').some(isOthers); // "%A et al."
     f.editors = all('E').map(nameFromTagged); f.editorOthers = all('E').some(isOthers);
     f.title = g('T'); f.container = g('J') || g('B'); f.series = g('S');
     if (f.type === 'book' && !g('J') && f.container && !f.series) { f.series = f.container; f.container = ''; } // Book: %B is the series
     f.shortTitle = g('!');
-    f.volume = g('V'); f.issue = g('N'); f.pages = g('P').replace(/\s*[-–—]+\s*/g, '-');
+    f.volume = g('V'); f.issue = g('N'); f.pages = tightDash(g('P'));
     var d8 = parseDate(g('8')), dy = parseDate(g('D'));
     f.date = { y: d8.y || dy.y, m: d8.m || dy.m, d: d8.d || dy.d };
     f.accessed = parseDate(g('['));
@@ -6920,6 +6962,27 @@
   for (var gk in GREEK) if (has(GREEK, gk)) SYMBOLS[gk] = GREEK[gk];
   var FORMAT_CMDS = /\\(emph|textit|textbf|textsc|texttt|textrm|textsf|textnormal|textup|mkbibemph|mkbibquote|mkbibitalic|mkbibbold|url|enquote|MakeUppercase|MakeLowercase|uppercase|lowercase|mathrm|mathit|mathbf|mathsf|mathtt|mathnormal|text|mbox|ensuremath)\s*\{/g;
 
+  // The same answer for every '{' of one long text, worked out in a single pass: a file of thousands of unclosed "@comment{" lines
+  // otherwise scans to its end once for each.
+  var braces = { src: null, close: null };
+  function closerOf(src, i) {
+    if (braces.src !== src) {
+      var close = new Int32Array(src.length).fill(src.length - 1), stack = [];
+      for (var j = 0; j < src.length; j++) { var c = src.charCodeAt(j); if (c === 123) stack.push(j); else if (c === 125 && stack.length) close[stack.pop()] = j; }
+      braces = { src: src, close: close };
+    }
+    return braces.close[i];
+  }
+  // "<…>" pieces removed, as /<[^>]*>/g does, without that pattern's rescans of a title made of "<" with no ">" after them
+  function noTags(s) {
+    var out = '', at = 0, lt, gt;
+    while ((lt = s.indexOf('<', at)) !== -1 && (gt = s.indexOf('>', lt)) !== -1) { out += s.slice(at, lt); at = gt + 1; }
+    return out + s.slice(at);
+  }
+  // "12 – 34" -> "12-34": a run of dashes and the spaces around it become one hyphen (as /\s*[-–—]+\s*/g, which retried from every space of a long run)
+  function tightDash(s) {
+    return s.replace(/[-–—]+\s*/g, '-').replace(/\s+/g, function (w, at, all) { return all.charAt(at + w.length) === '-' ? '' : w; });
+  }
   function matchBrace(s, i) { // index of the '}' closing the '{' at i (end of string if unbalanced)
     var depth = 0;
     for (var j = i; j < s.length; j++) {
@@ -7133,7 +7196,7 @@
     };
     if (type === 'comment' || type === 'preamble') {
       if (open === '{') {
-        var e = matchBrace(src, pos - 1);
+        var e = closerOf(src, pos - 1);
         if (src.charAt(e) !== '}') { // unbalanced: stop at the next entry line
           for (var q = pos; q < n; q++) if (src.charAt(q) === '\n' && atEntryLine(src, q)) break;
           e = q - 1;
@@ -7176,9 +7239,13 @@
 
   // biblatex xdata= and BibTeX crossref= inheritance (parents may appear after the child)
   function resolveBib(entries) {
-    var byKey = {};
-    entries.forEach(function (e) { var k = String(e.key || '').toLowerCase(); if (k && !has(byKey, k)) byKey[k] = e; });
+    var byKey = Object.create(null); // keyed by the file's own citation keys
+    entries.forEach(function (e, i) { e.at = i; var k = String(e.key || '').toLowerCase(); if (k && !(k in byKey)) byKey[k] = e; });
+    // each entry's fields with its parents' are worked out once per depth: two entries naming each other many times over would
+    // otherwise be expanded again at every mention, four levels deep
+    var memo = [[], [], [], [], []];
     var withXdata = function (e, depth) {
+      if (depth && memo[depth][e.at]) return memo[depth][e.at]; // a parent's fields are only read; the entry's own (depth 0) are filled in further below, so they are built fresh
       var f = {}, k;
       for (k in e.fields) if (has(e.fields, k)) f[k] = e.fields[k];
       if (f.xdata && depth < 4) {
@@ -7189,6 +7256,7 @@
           for (var j in pf) if (has(pf, j) && !has(f, j) && j !== 'xdata') f[j] = pf[j];
         });
       }
+      if (depth) memo[depth][e.at] = f;
       return f;
     };
     var resolved = function (e, depth) {
@@ -7208,7 +7276,7 @@
     var g = function (k) { return has(fl, k) ? deLatex(fl[k]) : ''; };
     var gh = function (k) { return has(fl, k) ? deLatex(fl[k], true) : ''; };
     var f = blank('bibtex', { entrytype: type, key: key, fields: fields });
-    f.type = BIB_TYPES[type] || 'other';
+    f.type = (has(BIB_TYPES, type) && BIB_TYPES[type]) || 'other';
     var note = g('note');
     if (f.type === 'other' && /^(preprint|dataset|software)$/i.test(note)) f.type = { preprint: 'posted-content', dataset: 'dataset', software: 'software' }[note.toLowerCase()];
     if (type === 'misc' && f.type === 'other' && fl.isbn && !fl.volume && !fl.number) f.type = (fl.booktitle || fl.journal) ? 'book-chapter' : 'book'; // Crossref's @misc for books and encyclopedia entries
@@ -7232,7 +7300,7 @@
     f.url = urlClean(fl.url) || (howUrl ? urlClean(fl.howpublished) : '');
     f.doi = doiOf(idClean(fl.doi)) || doiOf(f.url);
     f.abstract = g('abstract'); f.language = g('language') || g('langid'); f.edition = g('edition');
-    f.genre = g('type') || BIB_GENRE[type] || ''; f.numPages = g('pagetotal');
+    f.genre = g('type') || (has(BIB_GENRE, type) && BIB_GENRE[type]) || ''; f.numPages = g('pagetotal');
     var eprint = trim(fl.eprint || ''), etype = trim(fl.eprinttype || fl.archiveprefix || '').toLowerCase();
     var arxivId = eprint.replace(/^arxiv:/i, '');
     if (arxivId && (etype === 'arxiv' || (!etype && /^\d{4}\.\d{4,5}(v\d+)?$/.test(arxivId))) && /^(other|posted-content)$/.test(f.type)) {
@@ -7424,7 +7492,11 @@
       if (!m) {
         try { m = JSON.parse(store.get('batch') || 'null'); } catch (e) { m = null; }
         if (!m || typeof m !== 'object' || Array.isArray(m)) m = {};
-        if (!m.rows || typeof m.rows !== 'object' || Array.isArray(m.rows)) m.rows = {};
+        // rows are keyed by the pasted line, so the map has no prototype: a line reading "__proto__" or "constructor" is a key like any
+        // other, where on a plain object it named Object.prototype and remembering its match wrote onto every object in the page
+        var rows = Object.create(null), stored = m.rows && typeof m.rows === 'object' && !Array.isArray(m.rows) ? m.rows : {};
+        Object.keys(stored).forEach(function (k) { if (stored[k] && typeof stored[k] === 'object' && !Array.isArray(stored[k])) rows[k] = stored[k]; });
+        m.rows = rows;
         if (typeof m.text !== 'string') m.text = '';
         if (typeof m.previous !== 'string') m.previous = '';
       }
@@ -7481,7 +7553,7 @@
   }
 
   /* ---------- GitHub issue links, prefilled with what the page knows (never the pasted text) ---------- */
-  var APP_VERSION = '1.18.11'; // keep in step with package.json and CHANGELOG.md (tests/syntax.test.js checks)
+  var APP_VERSION = '1.18.12'; // keep in step with package.json and CHANGELOG.md (tests/syntax.test.js checks)
   var REPO = 'https://github.com/toldxls/AutoDOI';
   function issueUrl(template, fields) {
     var url = REPO + '/issues/new?template=' + template;
@@ -7689,7 +7761,7 @@
     jabrefPromise = Promise.all(['journal_abbreviations_general.csv', 'journal_abbreviations_geology_physics.csv'].map(function (f) {
       return fetch(base + f).then(function (r) { return r.ok ? r.text() : ''; }).catch(function () { return ''; });
     })).then(function (texts) {
-      var map = {};
+      var map = Object.create(null); // keyed by journal title: no prototype, so a journal called "Constructor" finds nothing
       texts.forEach(function (t) { t.split('\n').forEach(function (line) {
         var parts = line.split(';'); if (parts.length >= 2 && parts[0] && parts[1]) { var k = parts[0].trim().toLowerCase(); if (!map[k]) map[k] = parts[1].trim(); }
       }); });
@@ -7700,6 +7772,7 @@
   }
   function nlmKey(t) { return String(t || '').toLowerCase().replace(/^the\s+/, '').replace(/[^a-z0-9]+/g, ' ').trim(); }
   async function nlmSummaryAbbr(ids, wantTitle) {
+    ids = (Array.isArray(ids) ? ids : []).filter(function (id) { return /^[A-Za-z0-9]+$/.test(id); }); // NLM's record numbers ("0410462", "2985213R"), and nothing else, go into the address
     if (!ids.length) return '';
     var sm = await nlmFetch('https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi?db=nlmcatalog&retmode=json&id=' + ids.slice(0, 20).join(','));
     for (var i = 0; i < ids.length; i++) {
@@ -7734,7 +7807,7 @@
   }
   function abbreviate(journal, issn) {
     var key = nlmKey(journal) + '|' + (issn || '');
-    if (abbrCache[key] !== undefined) return Promise.resolve(abbrCache[key]);
+    if (typeof abbrCache[key] === 'string') return Promise.resolve(abbrCache[key]); // a stored value of another shape is not an abbreviation
     if (abbrPending[key]) return abbrPending[key];
     abbrPending[key] = lookupAbbr(journal, issn).then(function (res) {
       delete abbrPending[key];
@@ -7803,6 +7876,7 @@
     try { ed = await (await fetch('https://openlibrary.org/isbn/' + isbn + '.json')).json(); ol = A.fromOpenLibraryEdition(ed, isbn); } catch (e) { /* try the work search */ }
     if (ol && !ol.author && !ol.editor && ed.authors && ed.authors.length) {
       var names = await Promise.all(ed.authors.slice(0, 12).map(function (a) {
+        if (!/^\/authors\/OL\d+A$/.test(a && a.key)) return ''; // the key is joined to the host: anything else (".example.net/x") would name another one
         return fetch('https://openlibrary.org' + a.key + '.json').then(function (r) { return r.json(); }).then(function (p) { return p.name || p.personal_name || ''; }, function () { return ''; });
       }));
       ol = A.fromOpenLibraryEdition(ed, isbn, { authorNames: names });
