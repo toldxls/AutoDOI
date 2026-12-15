@@ -105,6 +105,33 @@ jobs:
       - id: deployment
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5
 
+  # Each version gets a tag without anyone remembering to make one: the first commit on main that carries a version in package.json
+  # and passes both jobs is tagged vX.Y.Z (annotated "AutoDOI X.Y.Z", like the tags made by hand up to 1.7.0). A version that already
+  # has a tag is left alone, so a later commit under the same version moves nothing. The tag is pushed with the workflow's own
+  # token, which starts no further run.
+  tag:
+    name: tag
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [test, browser]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: tag
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Tag this commit with its version when that version has no tag yet
+        run: |
+          version=$(jq -r .version package.json)
+          found=$(git ls-remote --tags origin "refs/tags/v$version")
+          if [ -n "$found" ]; then echo "v$version is already tagged"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "v$version" -m "AutoDOI $version"
+          git push origin "v$version"
+          echo "tagged $(git rev-parse --short HEAD) as v$version"
+
   # Dependabot's patch and minor bumps of the dev dependencies merge themselves once both jobs pass on the pull request; a major
   # bump, an Actions bump, or a branch someone else pushed to waits for a person. The merge is made with the workflow's own token,
   # which starts no further run, so it does not redeploy the page (these bumps change nothing the page serves).

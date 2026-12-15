@@ -4,6 +4,11 @@ updates:
     directory: /
     schedule:
       interval: monthly
+    # The month's Actions bumps come as one pull request, major ones included, and it waits for a person: these actions run with the
+    # deploy's permissions.
+    groups:
+      actions:
+        patterns: ["*"]
   - package-ecosystem: npm
     directory: /
     schedule:

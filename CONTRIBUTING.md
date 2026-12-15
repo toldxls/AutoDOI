@@ -53,4 +53,4 @@ ES5-flavoured JavaScript (`var`, `function`) in the libraries so they run unchan
 
 ## Versioning
 
-`APP_VERSION` in `index.html`, `version` in `package.json` and the top entry of `CHANGELOG.md` must agree (a test checks). Bump the minor version for user-visible changes, the patch version for fixes, and add a line to the changelog under *Unreleased* as you go.
+`APP_VERSION` in `index.html`, `version` in `package.json` and the top entry of `CHANGELOG.md` must agree (a test checks). Bump the minor version for user-visible changes, the patch version for fixes, and add a line to the changelog under *Unreleased* as you go. Tags are made by the tests workflow: the first commit on main that carries a new version and passes is tagged `vX.Y.Z`.
