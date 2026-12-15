@@ -557,12 +557,12 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--max-kb', type=int, default=600, help='cap on the output file size (KB, 1024 bytes)')
     ap.add_argument('--offline', action='store_true', help='use only the cache and the local dictionary')
-    ap.add_argument('--cache', default=os.path.join(tempfile.gettempdir(), 'autodoi-wordlist-cache'))
+    ap.add_argument('--cache', default=os.path.join(os.path.expanduser('~'), '.cache', 'autodoi-wordlist'))  # the user's own: a shared temp folder lets another account plant the sources
     ap.add_argument('--exclude-dois', help='file of DOIs whose titles must not be used as case evidence')
     ap.add_argument('--plain', action='store_true', help='write a plain space-separated list (no front coding)')
     ap.add_argument('--out', default=OUT)
     args = ap.parse_args()
-    os.makedirs(args.cache, exist_ok=True)
+    os.makedirs(args.cache, mode=0o700, exist_ok=True)
     off = args.offline
 
     # (a) web2

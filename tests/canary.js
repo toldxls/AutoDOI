@@ -15,7 +15,7 @@ var LIVE = process.env.LIVE_URL || 'https://toldxls.github.io/AutoDOI/';
 var UA = 'AutoDOI-canary/' + pkg.version + ' (https://github.com/toldxls/AutoDOI)';
 var NATURE = { doi: '10.1038/nature12373', title: 'Nanometre-scale thermometry in a living cell', year: 2013, authors: 8, journal: 'Nature', issn: '0028-0836', pmid: '23903748' };
 var passed = 0, failed = 0;
-function ok(name, detail) { passed++; console.log('ok   ' + name + (detail ? '  (' + detail + ')' : '')); }
+function ok(name, detail) { passed++; console.log('ok   ' + name + (detail ? '  (' + String(detail).replace(/\s+/g, ' ') + ')' : '')); } // one line: a line break from a service's answer could start a workflow command
 function bad(name, detail) { failed++; console.log('FAIL ' + name + '\n     ' + String(detail).replace(/\s+/g, ' ').slice(0, 300)); }
 async function ask(url, headers, tries) { // a 429 from Crossref's public pool (shared runner addresses) is waited out, twice: it is the pool, not the API
   var ctl = new AbortController(), t = setTimeout(function () { ctl.abort(); }, 25000);

@@ -12,7 +12,7 @@ for name in ('citations.js', 'splitter.js', 'parsers.js', 'sentencecase.js', 'do
     except FileNotFoundError:
         continue
     for bad in ('</script', '<!--', '-->'):
-        if bad in lib:
+        if bad in lib.lower():  # HTML closes the block on </SCRIPT> in any case
             sys.exit('%s contains "%s", which would break index.html when inlined' % (name, bad))
     block = '<!-- %s (inlined by build.sh; edit %s, not this block) -->\n<script>\n%s\n</script>\n<!-- /%s -->' % (name, name, lib, name)
     pattern = re.compile(r'<!-- %s .*?<!-- /%s -->' % (re.escape(name), re.escape(name)), re.S)

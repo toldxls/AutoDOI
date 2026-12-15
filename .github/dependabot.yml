@@ -20,3 +20,6 @@ updates:
       dev:
         patterns: ["*"]
         update-types: [minor, patch]
+    # A release is left a week before it is proposed: these bumps merge themselves, and a bad release is usually pulled within days.
+    cooldown:
+      default-days: 7
